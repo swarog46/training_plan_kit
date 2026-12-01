@@ -16,6 +16,9 @@ them, and refactors are verified by diffing rendered plan catalogs.
 - Recalibration: the pace-offset door anchors to the plan's rendered
   paces; a direction rail keeps a recalibration from moving workouts
   against the race-pace direction; taper-tail and missed-training fixes.
+- Recalibration splice: a week that holds the same workout twice keeps
+  both after an Apply, each with its own id and day (they shared the
+  first one's, and the other day's run was dropped).
 
 ## 0.7.0
 

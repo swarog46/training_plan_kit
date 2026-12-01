@@ -230,10 +230,27 @@ public enum PlanRecalculator {
                                           to: cal.startOfDay(for: e.date)).day ?? 0
             return "\(max(0, days / 7))|\(e.workout.id)"
         }
+        // A week can hold the same template twice (two identical easy runs),
+        // so a key is a COUNT, never a set member: each kept event covers one
+        // regenerated row of its key, and each old future event lends its id
+        // and date to one regenerated row, in date order. Set matching gave
+        // both twins the first old event's id and date (two copies on one
+        // day, the other day's run gone), a kept twin hid its future twin,
+        // and RunPlan 1.15 trapped on the repeated id (2026-11-29).
         let keep = plan.events.filter { $0.isCompleted || $0.date < input.asOf }
-        let keptKeys = Set(keep.map { weekKey($0) })
-        var future = rendered.filter { $0.date >= input.asOf && !keptKeys.contains(weekKey($0)) }
-        let oldFuture = plan.events.filter { !$0.isCompleted && $0.date >= input.asOf }
+        var keptLeft: [String: Int] = [:]
+        for e in keep { keptLeft[weekKey(e), default: 0] += 1 }
+        var future: [WorkoutEvent] = []
+        for e in rendered.sorted(by: { $0.date < $1.date }) {
+            let key = weekKey(e)
+            if let n = keptLeft[key], n > 0 { keptLeft[key] = n - 1; continue }
+            if e.date >= input.asOf { future.append(e) }
+        }
+        var oldFuture: [String: [WorkoutEvent]] = [:]
+        for e in plan.events.filter({ !$0.isCompleted && $0.date >= input.asOf })
+            .sorted(by: { $0.date < $1.date }) {
+            oldFuture[weekKey(e), default: []].append(e)
+        }
 
         // DIRECTION RAIL. Recalibration re-renders with TODAY's pace model, so
         // any change to that model since the plan was generated lands in the
@@ -260,7 +277,9 @@ public enum PlanRecalculator {
         }()
 
         for i in future.indices {
-            if let old = oldFuture.first(where: { weekKey($0) == weekKey(future[i]) }) {
+            let key = weekKey(future[i])
+            if let old = oldFuture[key]?.first {
+                oldFuture[key]?.removeFirst()
                 // Carry the OLD event's identity + (possibly user-moved) date;
                 // only the workout payload changes. WorkoutEvent.id is immutable,
                 // so rebuild the event around the old shell.
