@@ -118,7 +118,7 @@ func intervalDetail(_ workout: Workout) -> String? {
 }
 
 func dumpPlan(_ config: PlanConfiguration, weeks: Int, label: String, workouts: [Workout]) {
-    let plan = generatePlanV3(config: config, totalWeeks: weeks, allWorkouts: workouts, adaptive: adaptive)
+    let (plan, deloads, tapers) = generatePlanV3WithDeloads(config: config, totalWeeks: weeks, allWorkouts: workouts, adaptive: adaptive)
     // Mirror the engine's front-trim: short plans are generated at
     // recommended length and trimmed from the start, so phase labels must
     // be computed against the generated length and offset by the trim.
@@ -150,7 +150,8 @@ func dumpPlan(_ config: PlanConfiguration, weeks: Int, label: String, workouts: 
         // aligns with the delivered loads above — `phases` mode is un-trimmed).
         let targets = calculateWeeklyTargetsV3(weekInPlan: week + weeksTrimmed, weekInPhase: weekInPhase,
                                                phase: phase, phaseDurations: phaseDurations, config: config)
-        let deloadTag = (targets.isDeloading && !config.isCouchTo5K) ? " [deload]" : ""
+        let deloading = config.planner == .curve && config.distance > 0 && !config.isVO2Max ? deloads.contains(week) || tapers.contains(week) : targets.isDeloading
+        let deloadTag = (deloading && !config.isCouchTo5K) ? " [deload]" : ""
         print(String(format: "W%2d [%@ %d/%d] %dwkts load=%5d %3dmin%@",
                      week + 1, phaseLabel, weekInPhase + 1, phaseLen,
                      ws.count, totalLoad, totalMin, deloadTag))
@@ -392,8 +393,10 @@ let cases: [(label: String, config: PlanConfiguration, weeks: Int)] = [
 // generated at the iOS app's real recommended weeks (5K 6-8, 10K 8-10,
 // 21K 12-16, 42K 14-20) instead of this sample list's debug durations.
 let weeksOverride = ProcessInfo.processInfo.environment["WEEKS"].flatMap { Int($0) }
+// PLANNER=classic prints the plans the engine made before the curve planner.
+let planner: Planner = ProcessInfo.processInfo.environment["PLANNER"] == "classic" ? .classic : .curve
 let filtered: [(label: String, config: PlanConfiguration, weeks: Int)] = {
-    let base = cases.filter { filter.isEmpty || $0.label.lowercased().contains(filter.lowercased()) }
+    let base = cases.map { c in var c = c; c.config.planner = planner; return c }.filter { filter.isEmpty || $0.label.lowercased().contains(filter.lowercased()) }
     guard let w = weeksOverride else { return base }
     return base.map { c in
         var label = c.label
@@ -1015,7 +1018,7 @@ if mode == "phases" {
 if mode == "json" {
     var out: [[String: Any]] = []
     for c in filtered {
-        let plan = generatePlanV3(config: c.config, totalWeeks: c.weeks, allWorkouts: workouts, adaptive: adaptive)
+        let (plan, deloads, tapers) = generatePlanV3WithDeloads(config: c.config, totalWeeks: c.weeks, allWorkouts: workouts, adaptive: adaptive)
         let minRequired = c.config.minBasePhaseWeeks + c.config.minSpeedPhaseWeeks
             + c.config.minPeakPhaseWeeks + c.config.minTaperPhaseWeeks
         let genWeeks = max(c.weeks, minRequired)
@@ -1070,7 +1073,7 @@ if mode == "json" {
                 "phase": phase.displayName(isMaintenance: c.config.distance == 0),
                 "weekInPhase": weekInPhase + 1,
                 "phaseLength": phaseLength(phase, base: baseDur, speed: speedDur, peak: peakDur, taper: taperDur),
-                "deload": targets.isDeloading,
+                "deload": c.config.planner == .curve && c.config.distance > 0 && !c.config.isVO2Max && !c.config.isCouchTo5K ? deloads.contains(week) || tapers.contains(week) : targets.isDeloading,
                 "totalLoad": ws.reduce(0) { $0 + Int($1.workout.trainingLoad) },
                 "totalMinutes": ws.reduce(0) { $0 + Int($1.workout.duration) } / 60,
                 "workouts": workoutsData,

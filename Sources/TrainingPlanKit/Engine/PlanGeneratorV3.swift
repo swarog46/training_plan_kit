@@ -535,6 +535,9 @@ class PlanGeneratorV3 {
         if config.isCouchTo5K {
             return C25KPlanGenerator(config: config, totalWeeks: totalWeeks, allWorkouts: allWorkouts, adaptive: adaptive)
         }
+        if config.planner == .curve, !config.isVO2Max {
+            return CurvePlanGenerator(config: config, totalWeeks: totalWeeks, allWorkouts: allWorkouts, adaptive: adaptive)
+        }
         switch config.runnerLevel {
         case .beginner:     return BeginnerPlanGenerator(config: config, totalWeeks: totalWeeks, allWorkouts: allWorkouts, adaptive: adaptive)
         case .intermediate: return IntermediatePlanGenerator(config: config, totalWeeks: totalWeeks, allWorkouts: allWorkouts, adaptive: adaptive)
@@ -1216,8 +1219,9 @@ class PlanGeneratorV3 {
             let pi = determinePhaseV3(weekIndex: week, baseDur: baseDur, speedDur: speedDur, peakDur: peakDur, taperDur: taperDur)
             if pi.phase == .taper || pi.phase == .race { rawTaper.insert(week); continue }
             guard pi.phase == .base || pi.phase == .speed || pi.phase == .peak else { continue }
-            if calculateWeeklyTargetsV3(weekInPlan: week, weekInPhase: pi.weekInPhase, phase: pi.phase,
-                                        phaseDurations: phaseDurations, config: config).isDeloading {
+            if ownRecoveryWeeks?.contains(week)
+                ?? calculateWeeklyTargetsV3(weekInPlan: week, weekInPhase: pi.weekInPhase, phase: pi.phase,
+                                            phaseDurations: phaseDurations, config: config).isDeloading {
                 rawDeloads.insert(week)
             }
         }
@@ -1271,6 +1275,9 @@ class PlanGeneratorV3 {
                 && iv.duration < 15
         }
     }
+
+    /// Recovery weeks a generator places itself, before trimming; nil = the phase cadence.
+    var ownRecoveryWeeks: Set<Int>? { nil }
 
     /// Abstract seam: each plan type overrides this. The base is never
     /// instantiated (make() always returns a per-type subclass), so this stub

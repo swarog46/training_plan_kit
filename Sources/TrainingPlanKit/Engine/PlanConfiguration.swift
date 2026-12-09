@@ -98,6 +98,10 @@ public struct PlanConfiguration {
     // True for Short Runs — a maintenance-style plan (distance 0) routed to
     // ShortRunsPlanGenerator: every run under 40 min, a longer one every 4th week.
     public var isShortRuns: Bool = false
+    /// The generator that lays the plan out (see Planner).
+    public var planner: Planner = .classic
+    /// Weekly minutes relative to the full plan; the accessible tier runs a little less.
+    public var volumeScale: Double = 1
     /// A plan written out week by week (Walk to Run, 5K to 10K, Return to Running):
     /// routed to ProtocolPlanGenerator, with no deloads, caps or selection.
     public var fixedProtocol: FixedProtocol? = nil
