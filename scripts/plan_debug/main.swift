@@ -393,8 +393,8 @@ let cases: [(label: String, config: PlanConfiguration, weeks: Int)] = [
 // generated at the iOS app's real recommended weeks (5K 6-8, 10K 8-10,
 // 21K 12-16, 42K 14-20) instead of this sample list's debug durations.
 let weeksOverride = ProcessInfo.processInfo.environment["WEEKS"].flatMap { Int($0) }
-// PLANNER=classic prints the plans the engine made before the curve planner.
-let planner: Planner = ProcessInfo.processInfo.environment["PLANNER"] == "classic" ? .classic : .curve
+// PLANNER=curve prints the 1.16 plans (see CurvePlanGenerator).
+let planner: Planner = ProcessInfo.processInfo.environment["PLANNER"] == "curve" ? .curve : .classic
 let filtered: [(label: String, config: PlanConfiguration, weeks: Int)] = {
     let base = cases.map { c in var c = c; c.config.planner = planner; return c }.filter { filter.isEmpty || $0.label.lowercased().contains(filter.lowercased()) }
     guard let w = weeksOverride else { return base }
