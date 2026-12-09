@@ -44,7 +44,7 @@ struct PlanCurve {
         for index in 0..<max(0, buildWeeks) {
             let progress = Double(index) / Double(max(1, buildWeeks - 1))
             if recovery.contains(index), let before = weeks.last {
-                weeks.append(Week(minutes: Self.round5(Double(before.minutes) * 0.82),
+                weeks.append(Week(minutes: Self.round5(Double(before.minutes) * 0.85),
                                   longRun: Self.round5(Double(before.longRun) * 0.75),
                                   isRecovery: true, progress: progress))
             } else {
@@ -54,6 +54,12 @@ struct PlanCurve {
                                   progress: progress))
                 up += 1
             }
+        }
+        // The load comes off in steps: the last build week is already lighter (the marathon's
+        // three-week taper does that by itself).
+        if buildWeeks > 3, !config.isMarathonClass, let last = weeks.last {
+            weeks[weeks.count - 1].minutes = Self.round5(Double(last.minutes) * 0.86)
+            weeks[weeks.count - 1].longRun = Self.round5(Double(last.longRun) * 0.85)
         }
         build = weeks
     }
@@ -75,7 +81,7 @@ struct PlanCurve {
 
     /// Share of the peak week, and of the peak long run, kept in each taper week before race week.
     static func taper(weeksToRace: Int) -> (week: Double, long: Double) {
-        weeksToRace >= 2 ? (0.72, 0.70) : (0.62, 0.50)
+        weeksToRace >= 2 ? (0.75, 0.70) : (0.60, 0.50)
     }
 
     static func round5(_ x: Double) -> Int { Int((x / 5).rounded()) * 5 }
@@ -120,7 +126,7 @@ struct PlanCurve {
                     Range(week: (115, 185), long: (60, 100)),
                     Range(week: (120, 205), long: (60, 115)),
                     Range(week: (150, 270), long: (65, 155)),
-                    Range(week: (165, 320), long: (65, 180)),
+                    Range(week: (165, 310), long: (65, 180)),
                     Range(week: (170, 340), long: (70, 200))]
         case .intermediate:
             rows = [Range(week: (105, 150), long: (45, 60)),
@@ -128,23 +134,23 @@ struct PlanCurve {
                     Range(week: (205, 270), long: (70, 105)),
                     Range(week: (205, 280), long: (75, 120)),
                     Range(week: (230, 330), long: (80, 155)),
-                    Range(week: (235, 360), long: (85, 180)),
+                    Range(week: (235, 350), long: (85, 175)),
                     Range(week: (240, 385), long: (85, 210))]
         case .advanced:
             rows = [Range(week: (205, 260), long: (60, 78)),
                     Range(week: (210, 285), long: (70, 95)),
-                    Range(week: (228, 325), long: (75, 110)),
-                    Range(week: (238, 350), long: (80, 115)),
-                    Range(week: (254, 370), long: (90, 155)),
-                    Range(week: (254, 425), long: (90, 185)),
+                    Range(week: (228, 315), long: (75, 102)),
+                    Range(week: (238, 340), long: (80, 115)),
+                    Range(week: (254, 360), long: (90, 148)),
+                    Range(week: (254, 400), long: (90, 170)),
                     Range(week: (256, 415), long: (92, 205))]
         case .competitive:
             rows = [Range(week: (180, 305), long: (50, 80)),
                     Range(week: (250, 360), long: (70, 105)),
                     Range(week: (300, 430), long: (80, 120)),
-                    Range(week: (370, 505), long: (90, 115)),
+                    Range(week: (350, 480), long: (90, 115)),
                     Range(week: (400, 560), long: (95, 160)),
-                    Range(week: (440, 585), long: (100, 160)),
+                    Range(week: (415, 555), long: (100, 160)),
                     Range(week: (440, 610), long: (100, 200))]
         }
         return rows[column]
@@ -159,6 +165,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     private lazy var pool: [Workout] = filteredIntervals + filteredThresholds
         + filterWorkoutsBySubtypeV3(workouts: workoutPool, subtypes: [.progression])
     private var lastUse: [String: Int] = [:]
+    private var lastDose: [WorkoutSubtype: Double] = [:]
     private lazy var days = config.trainingDays.count
 
     override var ownRecoveryWeeks: Set<Int>? {
@@ -172,7 +179,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
             workoutsByWeek[week] = raceWeek()
         } else if index < buildWeeks {
             workoutsByWeek[week] = trainingWeek(curve.build[index], week: week)
-        } else if let peak = curve.build.filter({ !$0.isRecovery }).last {
+        } else if let peak = curve.build.max(by: { $0.minutes < $1.minutes }) {
             let share = PlanCurve.taper(weeksToRace: actualWeeksToGenerate - 1 - week)
             var target = peak
             target.minutes = PlanCurve.round5(Double(peak.minutes) * share.week)
@@ -197,7 +204,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         if slots == 0 { wanted = 0 }
         else if target.isRecovery || hardLong || config.runnerLevel == .beginner || config.runnerLevel == .intermediate || slots < 3 { wanted = 1 }
         else { wanted = 2 }
-        let opening = index(of: week) == 0
+        let opening = index(of: week) == 0 && config.runnerLevel == .beginner
         if opening || target.isRecovery && config.runnerLevel == .beginner { kinds = [[.strides]] }
         var hard: Set<WorkoutSubtype> = []
         for n in 0..<(opening ? min(1, wanted) : wanted) {
@@ -262,10 +269,11 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         guard phase == .peak, !target.isRecovery, fromPeak >= 0 else { return steady }
         let upFromPeak = curve.build[(index(of: week))...].filter { !$0.isRecovery }.count - 1
         // The marathon's longest run stays easy; up to the half the last one is the dress rehearsal.
-        guard upFromPeak % 2 == (config.isMarathonClass ? 1 : 0) || config.runnerLevel == .competitive && (upFromPeak > 0 || !config.isMarathonClass),
+        guard (config.isMarathonClass ? upFromPeak % 2 == 1 : config.distance >= 20000 || upFromPeak % 2 == 0) || config.runnerLevel == .competitive && (upFromPeak > 0 || !config.isMarathonClass),
               let subtype = rehearsalSubtype, isSubtypeEligible(subtype) else { return steady }
+        let length = config.isMarathonClass ? PlanCurve.round5(Double(target.longRun) * 0.88) : target.longRun
         let near = workoutPool.filter {
-            $0.subtype == subtype && abs($0.minutes - target.longRun) <= 15
+            $0.subtype == subtype && abs($0.minutes - length) <= 15
                 && (config.runnerLevel != .beginner || !config.isMarathonClass || abs(racePaceSeconds($0) - 60 * 60) < 60)
         }
         // The race-pace part grows as the race comes near; beginners stay on the shorter ones.
@@ -273,7 +281,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         guard !sorted.isEmpty else { return steady }
         let reach = config.runnerLevel == .beginner ? 1.0 : config.runnerLevel == .intermediate ? 0.65 : 0.9
         let at = Double(sorted.count - 1) * reach * max(0.3, 1 - Double(upFromPeak) * (config.isMarathonClass ? 0.12 : 0.2))
-        return sized(sorted[Int(at)], target.longRun)
+        return sized(sorted[Int(at)], length)
     }
 
     /// A 5K plan's longest run is an easy run.
@@ -301,16 +309,16 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         let first: [WorkoutSubtype], second: [WorkoutSubtype]
         switch phase {
         case .base:
-            first = beginner ? (days == 2 ? [.strides] : [.strides, .threshold, .progression])
+            first = beginner ? (days == 2 ? [.strides, .strides, .progression] : [.strides, .hillRepeats, .progression])
                 : config.runnerLevel == .competitive ? [.hillRepeats, .threshold, .hillRepeats, .ladderIntervals] : [.hillRepeats, .threshold]
             second = [.progression]
         case .speed:
             if isTimeTrial(week) { return [[.timeTrial], [.progression]] }
             if config.isLongRaceClass {
-                first = beginner ? [.threshold, .progression] : config.isMarathonClass ? [.threshold, .intervals] : [.threshold, .intervals, .mileRepeats]
+                first = beginner ? [.progression, .hillRepeats, .threshold] : config.isMarathonClass ? [.threshold, .intervals] : [.threshold, .intervals, .mileRepeats]
                 second = [.hillRepeats, .intervals]
             } else {
-                first = beginner ? [.threshold, .strides, .progression] : [.intervals, .threshold]
+                first = beginner ? [.hillRepeats, .strides, .progression] : [.intervals, .threshold]
                 second = [.threshold, .hillRepeats]
             }
         case .peak, .taper, .race:
@@ -321,8 +329,8 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
                 first = beginner ? [.threshold, .progression] : config.runnerLevel == .competitive ? [.threshold, .mileRepeats] : [.threshold]
                 second = [.intervals]
             } else if config.distance >= 7500 {
-                first = beginner ? [.threshold, .progression] : [.tenkPace, .threshold, .intervals]
-                second = [.intervals, .threshold]
+                first = beginner ? [.tenkPace, .threshold] : [.tenkPace, .intervals]
+                second = [.threshold]
             } else {
                 first = beginner ? [.threshold, .strides] : [.fivekPace, .intervals]
                 second = [.threshold]
@@ -355,14 +363,30 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
             if taper || target.isRecovery || index(of: week) < 2 { fits = fits.filter { subtype == .strides || !hasZone5($0) } }
             if subtype == .progression { fits = fits.filter(progressionStartsEasy) }
             guard !fits.isEmpty else { continue }
-            // Harder work as the plan goes on, and nothing done in the last three weeks.
-            let fresh = fits.filter { week - max(lastUse[$0.key] ?? -99, lastUse[$0.title] ?? -99) > 3 }
-            let byHardness = (fresh.isEmpty ? fits : fresh).sorted { ($0.hardSeconds, $0.key) < ($1.hardSeconds, $1.key) }
-            let reach = taper || target.isRecovery ? 0.2 : 0.2 + 0.65 * target.progress
-            // Of the three sessions nearest the right hardness, the one done longest ago.
-            let middle = Int((Double(byHardness.count - 1) * reach).rounded())
-            let pick = byHardness[max(0, middle - 1)...min(byHardness.count - 1, middle + 1)]
-                .min { (lastUse[$0.key] ?? -99, abs($0.hardSeconds - byHardness[middle].hardSeconds)) < (lastUse[$1.key] ?? -99, abs($1.hardSeconds - byHardness[middle].hardSeconds)) }!
+            if subtype == .intervals, config.runnerLevel != .beginner, !taper, !target.isRecovery {
+                let hard = fits.filter(isRealZ5)
+                if !hard.isEmpty { fits = hard }
+            }
+            if subtype == .timeTrial {
+                let most = config.runnerLevel == .beginner ? 15 : 20
+                let short = source.filter { $0.subtype == .timeTrial && $0.hardSeconds <= Double(most * 60) }
+                if !short.isEmpty { fits = short }
+            }
+            // The hard minutes grow through the plan and never shrink between building weeks;
+            // recovery and taper weeks take the lightest form.
+            let doses = source.filter { $0.subtype == subtype }.map(\.hardSeconds)
+            let low = fits.map(\.hardSeconds).min() ?? 0, high = min(fits.map(\.hardSeconds).max() ?? 0, doses.max() ?? 0)
+            let easing = taper || target.isRecovery
+            let reach = easing ? 0 : config.runnerLevel == .beginner ? 0.6 * target.progress : 0.1 + 0.8 * target.progress
+            let wantedDose = max(low + (high - low) * reach, easing ? 0 : min(lastDose[subtype] ?? 0, high))
+            let pick = fits.min {
+                func cost(_ w: Workout) -> Double {
+                    let recent = week - max(lastUse[w.key] ?? -99, lastUse[w.title] ?? -99) <= 3
+                    return abs(w.hardSeconds - wantedDose) + (recent ? 150 : 0) + Double(abs(w.minutes - length)) * 4
+                }
+                return (cost($0), $0.key) < (cost($1), $1.key)
+            }!
+            if !easing { lastDose[subtype] = pick.hardSeconds }
             lastUse[pick.key] = week
             lastUse[pick.title] = week
             return (Self.slot(subtype), pick)
@@ -403,6 +427,11 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         let lengths = (0..<count).map { n in count == 1 ? total : total / Double(count) * (n == count - 1 ? 0.7 : 1 + 0.3 / Double(count - 1)) }
         for (n, minutes) in lengths.enumerated() {
             let size = max(20, PlanCurve.round5(minutes))
+            if n == 0, count > 2, config.runnerLevel != .beginner,
+               let quicker = workoutPool.filter({ $0.subtype == .progression && progressionStartsEasy($0) && $0.minutes <= 45 }).min(by: { ($0.minutes, $0.key) < ($1.minutes, $1.key) }) {
+                out.append(("progressive_race", quicker))
+                continue
+            }
             let strides = n == min(1, count - 1) && count != 1 || count == 1
             if strides, let run = freshest([.strides], near: size, within: 6, week: actualWeeksToGenerate) {
                 out.append(("easy_race", run))
