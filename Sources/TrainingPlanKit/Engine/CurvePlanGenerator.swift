@@ -62,8 +62,9 @@ struct PlanCurve {
         // The load comes off in steps: the last build week is already lighter (the marathon's
         // three-week taper does that by itself).
         if buildWeeks > 3, !config.isMarathonClass, let last = weeks.last {
-            weeks[weeks.count - 1].minutes = Self.round5(Double(last.minutes) * 0.8)
-            weeks[weeks.count - 1].longRun = Self.round5(Double(last.longRun) * 0.8)
+            let share = config.minTaperPhaseWeeks <= 1 ? 0.8 : 0.92
+            weeks[weeks.count - 1].minutes = Self.round5(Double(last.minutes) * share)
+            weeks[weeks.count - 1].longRun = Self.round5(Double(last.longRun) * share)
         }
         build = weeks
     }
@@ -121,8 +122,8 @@ struct PlanCurve {
         case .beginner:
             rows = [Range(week: (70, 90), long: (40, 50)),
                     Range(week: (90, 120), long: (60, 78)),
-                    Range(week: (115, 180), long: (60, 100)),
-                    Range(week: (120, 210), long: (60, 120)),
+                    Range(week: (115, 185), long: (60, 105)),
+                    Range(week: (120, 215), long: (60, 125)),
                     Range(week: (150, 270), long: (65, 155)),
                     Range(week: (170, 310), long: (70, 180)),
                     Range(week: (170, 340), long: (70, 200))]
@@ -274,45 +275,46 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
 
     // MARK: - Which hard sessions
 
-    /// The week's hard sessions, the more important first. Hills and threshold first, then
-    /// 5K-effort reps, then the race's own pace: the nearer the race, the more like it.
+    /// The week's hard sessions, the more important first: this week's turn in the phase's
+    /// cycle, then the next one. Hills and threshold first, then 5K-effort reps, then the
+    /// race's own pace; nothing disappears for long.
     private func qualityKinds(progress: Double, up: Int) -> [Kind] {
         let even = up % 2 == 0
-        // In a 5K plan the 5K-effort reps are the race-pace session.
-        let fast: Kind = config.distance < 7500 ? .racePace : .intervals
         if level == 0 {
-            if progress < 0.3 { return [.strides] }
+            if progress < 0.3 { return [even ? .strides : .progression] }
             if days <= 2 { return [even ? .progression : (progress < 0.65 ? .hills : .racePace)] }
             if progress < 0.65 { return [even ? .tempo : (config.isLongRaceClass ? .progression : .hills)] }
             return [even ? .racePace : .tempo]
         }
-        if progress < 0.3 { return even ? [.hills, .tempo] : [.tempo, config.distance < 7500 ? .racePace : .hills] }
-        if config.isMarathonClass {
-            if progress < 0.65 { return even ? [.tempo, .intervals] : [.racePace, .hills] }
-            return even ? [.racePace, .tempo] : [.tempo, config.isUltraClass ? .hills : .racePace]
+        // In a 5K plan the 5K-effort reps are the race-pace session.
+        let short = config.distance < 7500
+        let cycle: [Kind]
+        if progress < 0.3 {
+            cycle = short ? [.hills, .tempo, .racePace] : [.hills, .tempo]
+        } else if progress < 0.65 {
+            cycle = short ? [.racePace, .tempo, .hills] : config.isMarathonClass ? [.tempo, .racePace, .intervals, .hills]
+                                                                                 : [.intervals, .tempo, .racePace, .hills]
+        } else {
+            cycle = short ? [.racePace, .tempo, .racePace, .hills] : [.racePace, .tempo, .intervals]
         }
-        if progress < 0.65 { return even ? [fast, .tempo] : [.tempo, fast] }
-        if config.distance < 7500 { return even ? [.racePace, .tempo] : [.racePace, .hills] }
-        return up % 3 == 0 ? [.racePace, .intervals] : even ? [.racePace, .tempo] : [.tempo, .racePace]
+        let first = cycle[up % cycle.count]
+        return [first, cycle[(up + 1) % cycle.count]].reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
     /// The one hard session of a taper week: a little of the race's own pace.
     private var taperKind: Kind {
-        level == 0 && config.isLongRaceClass ? .strides : .racePace
+        .racePace
     }
 
     // MARK: - Ladders
 
-    /// The rung for this point of the plan: up the ladder as the plan goes on, never back
-    /// down, and one further when the last session of the kind was the same.
+    /// The rung for this point of the plan: the ladder's top comes with the last build week.
+    /// A session never shrinks between building weeks, and a repeat moves one rung ahead.
     private func rung(_ ladder: String, _ range: ClosedRange<Int>, progress: Double, easing: Bool) -> Int {
         if easing { return range.lowerBound }
-        let span = Double(range.upperBound - range.lowerBound)
-        var index = range.lowerBound + Int((span * progress).rounded())
-        if let last = lastRung[ladder] {
-            let reach = range.lowerBound + Int((span * min(1, progress + 0.25)).rounded())
-            index = max(index, min(last + 1, reach), last)
-        }
+        let due = range.lowerBound + Int((Double(range.count - 1) * progress).rounded())
+        var index = due
+        if let last = lastRung[ladder] { index = max(due, min(last + 1, due + 1)) }
         index = min(index, range.upperBound)
         lastRung[ladder] = index
         return index
@@ -386,7 +388,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         }
         if config.distance >= 7500 {
             let ladder: [(Int, Double, Double)] = [(3, 4, 2), (4, 4, 2), (4, 5, 2), (5, 5, 2), (4, 6, 2), (5, 6, 2), (3, 10, 3), (4, 8, 2)]
-            let (n, minutes, jog) = ladder[rung("10k", [0...3, 1...5, 2...7, 3...7][level], progress: progress, easing: easing)]
+            let (n, minutes, jog) = ladder[rung("10k", [0...2, 1...5, 2...7, 3...7][level], progress: progress, easing: easing)]
             let steps = reps(n, minutes * 60, .goal, jog: jog * 60)
             return isSubtypeEligible(.tenkPace)
                 ? make(.tenkPace, .thresholdRun, "10K Pace (\(n) × \(Int(minutes * 60))s)", steps)
@@ -416,10 +418,16 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
 
     private func longRun(_ target: PlanCurve.Week, week: Int, taper: Bool) -> Workout {
         let plain = make(.steadyLong, .longRun, "Long Run", [Step(seconds: Double(target.longRun * 60), pace: .easy)], roundUp: false)
-        guard !taper, !target.isRecovery, target.progress >= (config.isMarathonClass ? 0.4 : 0.5), let fromEnd = Array(upWeeks.reversed()).firstIndex(of: week) else { return plain }
+        guard !taper, !target.isRecovery, target.progress >= (config.isMarathonClass ? 0.4 : 0.55), let fromEnd = Array(upWeeks.reversed()).firstIndex(of: week) else { return plain }
         // The marathon's longest run stays easy; up to the half the last one is the dress rehearsal.
-        guard fromEnd % 2 == (config.isMarathonClass ? 1 : 0), level > 0 || fromEnd <= 2 else { return plain }
-        return racePaceLong(target, fromEnd: fromEnd) ?? plain
+        guard level > 0 || fromEnd <= 2 else { return plain }
+        if !config.isMarathonClass || fromEnd % 2 == 1 { return racePaceLong(target, fromEnd: fromEnd) ?? plain }
+        // The marathon's other long runs, the longest included, finish at marathon pace.
+        guard level > 0, target.progress >= 0.65, isSubtypeEligible(.raceRehearsalM) else { return plain }
+        let finish = max(10, [0, 20, 25, 30][level] - fromEnd / 2 * 5)
+        return make(.raceRehearsalM, .longRun, "Race Rehearsal (\(finish)min @ MP)",
+                    [Step(seconds: Double((target.longRun - finish - 10) * 60), pace: .easy),
+                     Step(seconds: Double(finish * 60), pace: .goal), Step(seconds: 600, pace: .easy)], roundUp: false)
     }
 
     /// A long run with the race's pace in it: easy first, blocks at goal pace with 5 easy
@@ -447,7 +455,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
             (subtype, name) = (.raceRehearsal10K, "10KP")
         }
         // The nearer the race, the bigger the block.
-        let top = max(range.lowerBound, range.upperBound - fromEnd / 2)
+        let top = max(range.lowerBound, range.upperBound - (config.isMarathonClass ? fromEnd / 2 : fromEnd))
         for index in stride(from: top, through: range.lowerBound, by: -1) {
             let (n, minutes) = ladder[index]
             let lead = length - n * minutes - (n - 1) * 5 - 10
