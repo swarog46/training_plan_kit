@@ -49,11 +49,11 @@ struct PlanCurve {
                                   isRecovery: true, progress: progress))
                 resumed = false
             } else {
-                let t = steps == 0 ? 1 : min(1, up / steps)
+                // The week after a recovery week repeats the one before it.
+                let t = steps == 0 ? 1 : min(1, (resumed ? up : max(0, up - 1)) / steps)
                 weeks.append(Week(minutes: Self.round5(start + (peak - start) * t),
                                   longRun: Self.round5(longStart + (longPeak - longStart) * t),
                                   progress: progress))
-                // The week after a recovery week repeats the one before it.
                 if resumed { up += 1 }
                 resumed = true
             }
@@ -61,8 +61,8 @@ struct PlanCurve {
         // The load comes off in steps: the last build week is already lighter (the marathon's
         // three-week taper does that by itself).
         if buildWeeks > 3, !config.isMarathonClass, let last = weeks.last {
-            weeks[weeks.count - 1].minutes = Self.round5(Double(last.minutes) * 0.86)
-            weeks[weeks.count - 1].longRun = Self.round5(Double(last.longRun) * 0.85)
+            weeks[weeks.count - 1].minutes = Self.round5(Double(last.minutes) * 0.8)
+            weeks[weeks.count - 1].longRun = Self.round5(Double(last.longRun) * 0.8)
         }
         build = weeks
     }
@@ -179,6 +179,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     }()
     /// The rung each ladder was last used at: reps never shrink between building weeks.
     private var lastRung: [String: Int] = [:]
+    private var budget: Int?
 
     override var ownRecoveryWeeks: Set<Int>? { Set(PlanCurve.recoveryWeeks(shownBuild, lastEases: !config.isMarathonClass).map { $0 + weeksToTrim }) }
 
@@ -213,7 +214,11 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         // A long run with race pace in it counts as one of them.
         var kinds = qualityKinds(progress: target.progress, up: up)
         let two = level >= 2 && days >= 4 || level == 1 && days >= 5
-        let count = two && !easing && !hardLong ? 2 : 1
+        let count = two && !easing && !hardLong && up > 0 ? 2 : 1
+        // Race pace is in the long run already: the midweek session is another kind.
+        if hardLong, let other = kinds.first(where: { $0 != .racePace }) { kinds = [other] }
+        // With two runs a week the second one is whatever the week has left.
+        budget = slots == 1 ? target.minutes - long.minutes : nil
         // A beginner's race-pace long run is the week's hard session.
         if hardLong && level == 0 { kinds = [.strides] }
         if target.isRecovery { kinds = [level == 0 ? .strides : .tempo] }
@@ -308,7 +313,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
 
     private func quality(_ kind: Kind, progress: Double, easing: Bool) -> Workout {
         switch kind {
-        case .strides: return strides(minutes: level == 0 ? 30 : 40, reps: level == 0 ? 4 : 6)
+        case .strides: return strides(minutes: budget.map { max(20, min(40, $0)) } ?? (level == 0 ? 30 : 40), reps: level == 0 ? 4 : 6)
         case .hills: return hills(progress: progress, easing: easing)
         case .tempo: return tempo(progress: progress, easing: easing)
         case .intervals: return intervals(progress: progress, easing: easing)
@@ -350,7 +355,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
 
     private func progression(progress: Double) -> Workout {
         let fast = Double([8, 10, 12, 15][level]) * 60, steady = Double(progress < 0.5 ? 10 : 15) * 60
-        let total = Double(config.isLongRaceClass ? 45 : 40) * 60
+        let total = Double(budget.map { max(30, min(45, $0)) } ?? (config.isLongRaceClass ? 45 : 40)) * 60
         // Up to the 10K the middle stays easy: there "steady" would already be race pace.
         let middle: Pace = config.isLongRaceClass ? .steady : .easy
         let finish: Pace = config.isLongRaceClass ? .threshold : .steady
@@ -403,9 +408,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     // MARK: - The long run
 
     private func longRun(_ target: PlanCurve.Week, week: Int, taper: Bool) -> Workout {
-        let plain: Workout = config.distance < 7500 && target.longRun < 60
-            ? make(.easy, .easyRun, "Easy Run", [Step(seconds: Double(target.longRun * 60), pace: .easy)], roundUp: false)
-            : make(.steadyLong, .longRun, "Long Run", [Step(seconds: Double(target.longRun * 60), pace: .easy)], roundUp: false)
+        let plain = make(.steadyLong, .longRun, "Long Run", [Step(seconds: Double(target.longRun * 60), pace: .easy)], roundUp: false)
         guard !taper, !target.isRecovery, target.progress >= (config.isMarathonClass ? 0.4 : 0.5), let fromEnd = Array(upWeeks.reversed()).firstIndex(of: week) else { return plain }
         // The marathon's longest run stays easy; up to the half the last one is the dress rehearsal.
         guard fromEnd % 2 == (config.isMarathonClass ? 1 : 0), level > 0 || fromEnd <= 2 else { return plain }
