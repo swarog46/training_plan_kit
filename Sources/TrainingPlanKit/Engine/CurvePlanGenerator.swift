@@ -37,7 +37,8 @@ struct PlanCurve {
         let start = min(Double(range.week.0) * head, Double(range.week.1))
         let longStart = min(Double(range.long.0) * head, Double(range.long.1))
         let peak = min(Double(range.week.1), start * pow(1.075, steps))
-        let longPeak = min(Double(range.long.1), longStart * pow(1.13, steps))
+        // A marathon needs its long runs whatever the plan's length.
+        let longPeak = config.isMarathonClass ? Double(range.long.1) : min(Double(range.long.1), longStart * pow(1.13, steps))
 
         var weeks: [Week] = []
         var up = 0.0, resumed = true
@@ -118,37 +119,37 @@ struct PlanCurve {
         let rows: [Range]
         switch c.runnerLevel {
         case .beginner:
-            rows = [Range(week: (70, 100), long: (40, 55)),
-                    Range(week: (90, 125), long: (60, 70)),
-                    Range(week: (115, 185), long: (60, 100)),
-                    Range(week: (120, 205), long: (60, 115)),
+            rows = [Range(week: (70, 90), long: (40, 50)),
+                    Range(week: (90, 120), long: (60, 78)),
+                    Range(week: (115, 180), long: (60, 100)),
+                    Range(week: (120, 210), long: (60, 120)),
                     Range(week: (150, 270), long: (65, 155)),
-                    Range(week: (165, 310), long: (65, 180)),
+                    Range(week: (170, 310), long: (70, 180)),
                     Range(week: (170, 340), long: (70, 200))]
         case .intermediate:
-            rows = [Range(week: (105, 150), long: (48, 70)),
-                    Range(week: (150, 200), long: (60, 75)),
-                    Range(week: (205, 270), long: (80, 105)),
-                    Range(week: (205, 280), long: (85, 120)),
-                    Range(week: (230, 330), long: (80, 155)),
-                    Range(week: (235, 350), long: (85, 175)),
+            rows = [Range(week: (108, 130), long: (46, 55)),
+                    Range(week: (156, 195), long: (60, 80)),
+                    Range(week: (220, 275), long: (85, 105)),
+                    Range(week: (210, 285), long: (85, 120)),
+                    Range(week: (235, 330), long: (85, 150)),
+                    Range(week: (240, 345), long: (90, 175)),
                     Range(week: (240, 385), long: (85, 210))]
         case .advanced:
-            rows = [Range(week: (205, 260), long: (60, 78)),
-                    Range(week: (210, 285), long: (70, 95)),
-                    Range(week: (228, 315), long: (75, 102)),
-                    Range(week: (238, 340), long: (80, 115)),
-                    Range(week: (254, 360), long: (90, 148)),
-                    Range(week: (254, 400), long: (90, 170)),
-                    Range(week: (256, 415), long: (92, 205))]
+            rows = [Range(week: (210, 240), long: (70, 80)),
+                    Range(week: (210, 258), long: (70, 90)),
+                    Range(week: (228, 305), long: (70, 95)),
+                    Range(week: (238, 330), long: (80, 115)),
+                    Range(week: (255, 355), long: (90, 145)),
+                    Range(week: (255, 390), long: (90, 160)),
+                    Range(week: (255, 410), long: (90, 200))]
         case .competitive:
-            rows = [Range(week: (160, 280), long: (45, 75)),
-                    Range(week: (250, 360), long: (70, 105)),
-                    Range(week: (300, 430), long: (80, 120)),
-                    Range(week: (350, 480), long: (90, 115)),
-                    Range(week: (400, 560), long: (95, 160)),
-                    Range(week: (415, 555), long: (100, 160)),
-                    Range(week: (440, 610), long: (100, 200))]
+            rows = [Range(week: (180, 250), long: (50, 70)),
+                    Range(week: (250, 340), long: (70, 100)),
+                    Range(week: (300, 400), long: (80, 110)),
+                    Range(week: (330, 430), long: (90, 120)),
+                    Range(week: (380, 480), long: (100, 150)),
+                    Range(week: (385, 500), long: (110, 155)),
+                    Range(week: (400, 540), long: (100, 200))]
         }
         return rows[column]
     }
@@ -237,7 +238,13 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
             if over > 0, sessions.count == 2 { sessions[1].workout = shortened(sessions[1].workout, by: over) }
             return sessions
         }
-        let left = target.minutes - sessions.reduce(0) { $0 + $1.workout.minutes }
+        var left = target.minutes - sessions.reduce(0) { $0 + $1.workout.minutes }
+        // A week too small for its easy runs takes the minutes from the hard sessions' warm-ups.
+        for index in sessions.indices.dropFirst() where left < slots * minEasy {
+            let before = sessions[index].workout.minutes
+            sessions[index].workout = shortened(sessions[index].workout, by: slots * minEasy - left)
+            left += before - sessions[index].workout.minutes
+        }
         let longest = min(long.minutes - 10, level == 3 ? 100 : 80)
         var lengths = easyLengths(left, runs: slots, longest: max(minEasy, longest),
                                   mediumLong: config.isMarathonClass && level >= 1 && !easing)
