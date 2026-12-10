@@ -236,7 +236,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         } else if startsTaper(week), config.isMarathonClass, level > 0 {
             kinds = [.tempo]
         } else if startsTaper(week) {
-            kinds = level >= 2 ? [.racePace, config.distance < 7500 ? .tempo : .intervals] : [.racePace]
+            kinds = level >= 2 && !(config.isLongRaceClass && config.distance < 25000) ? [.racePace, config.distance < 7500 ? .tempo : .intervals] : [.racePace]
         } else {
             kinds = level >= 2 && slots >= 4 && !config.isMarathonClass ? [.racePace, .tempo] : [.racePace]
         }
@@ -324,6 +324,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
                 return Plan(kinds: [done % 2 == 0 ? .hills : .tempo])
             }
             // Race pace takes turns with threshold.
+            if short, left == 1, total >= 5 { return Plan(kinds: [.racePace], raceLong: true) }
             if short { return Plan(kinds: [left % 2 == 1 && total >= 6 || total == 5 && left == 3 ? .tempo : .racePace]) }
             if middle {
                 // Race pace, 5K effort and threshold take turns; threshold weeks carry race pace in the long run.
@@ -506,15 +507,19 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         let subtype: WorkoutSubtype, name: String
         var length = target.longRun, float = 5
         if config.distance < 7500 {
-            return nil
+            // A 5K plan's faster long run ends with ten minutes at threshold.
+            let lead = target.longRun - 15
+            guard lead >= 30 else { return nil }
+            return make(.progressiveLong, .longRun, "Progressive Long Run", [Step(seconds: Double(lead * 60), pace: .easy),
+                        Step(seconds: 600, pace: .threshold), Step(seconds: 300, pace: .easy)], roundUp: false)
         } else if config.isMarathonClass {
-            ladder = [[(1, 20), (1, 25), (2, 15)], [(1, 25), (2, 15), (2, 20), (2, 25), (3, 20), (1, 65)],
+            ladder = [[(1, 20), (1, 25), (2, 15)], [(1, 25), (2, 15), (2, 20), (2, 25), (3, 20), (2, 30)],
                       [(1, 30), (2, 20), (2, 25), (3, 20), (3, 25), (1, 75)], [(1, 30), (2, 20), (1, 50), (3, 20), (3, 25), (1, 75)]][level]
             (subtype, name) = (.raceRehearsalM, "MP")
             length = PlanCurve.round5(Double(length) * (level == 0 ? 0.95 : 0.91))
         } else if config.isLongRaceClass {
             let long: [[(Int, Int)]] = [[(1, 15), (1, 20), (2, 12)], [(1, 20), (2, 12), (2, 15), (1, 30), (2, 20)],
-                                        [(2, 12), (3, 10), (3, 12), (2, 20), (3, 15), (2, 25)], [(3, 10), (3, 12), (3, 15), (2, 25)]]
+                                        [(2, 12), (3, 10), (3, 12), (2, 20), (3, 15), (3, 15)], [(3, 10), (3, 12), (3, 15), (2, 25)]]
             ladder = config.distance < 20000 && level > 0 ? Array(long[level].dropLast()) : long[level]
             (subtype, name) = (.raceRehearsalHM, "HMP")
             float = 3
