@@ -308,7 +308,8 @@ public struct PaceZoneConverter {
         racePaceFinal: Int? = nil,
         speedPaceFinal: Int? = nil,
         raceDistanceMeters: Int? = nil,
-        isCompetitive: Bool = false
+        isCompetitive: Bool = false,
+        curve: Bool = false
     ) -> WorkoutInterval {
         // Race-pace work is prescribed at the PLANNED race-day pace — Daniels/
         // Pfitz: you practice THE pace; the progression is dose (60→70→90min
@@ -335,6 +336,19 @@ public struct PaceZoneConverter {
                 let isLadder = subtype == .intervals || subtype == .ladderIntervals
                     || subtype == .pyramidIntervals
                 let isHills = subtype == .hillRepeats
+                if curve, subtype != .strides, subtype != .tenkPace, subtype != .raceRehearsal10K {
+                    // Curve sessions run at the pace they're named for: 5K pace is the 5K race's,
+                    // 5K-effort reps and hills are today's 5K pace, threshold stays an hour's effort.
+                    if subtype == .fivekPace {
+                        roundToFive = false
+                        newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
+                    } else if zone >= 5 || isHills || isLadder {
+                        newTarget = .paceTarget(basePace: speedPace, relative: interval.duration <= 120 ? 0.97 : 1.01)
+                    } else {
+                        newTarget = .paceTarget(basePace: speedPace, relative: 1.07)
+                    }
+                    break
+                }
                 let isTenKWork = subtype == .tenkPace || subtype == .raceRehearsal10K
                 if isTenKWork, raceDistanceMeters == 10000 {
                     // 10K-plan race-pace work is race-pace practice, same rule as
@@ -402,10 +416,12 @@ public struct PaceZoneConverter {
                 // 5% ≈ the mid-band Pfitz gap (was 3%, read as too subtle).
                 // Competitive included: with Pro easy floored at MP+18%, the
                 // bump lands Pro longs at ~MP+12.1% — inside the Pfitz band.
-                if zone == 2, interval.type == .work,
+                if !curve, zone == 2, interval.type == .work,
                    subtype == .long || subtype == .mediumLong || subtype == .steadyLong {
                     relative *= 0.95
                 }
+                // A curve plan's easy days are a touch slower than its long runs.
+                if curve, zone == 2, subtype == .easy || subtype == .strides { relative *= 1.025 }
                 newTarget = .paceTarget(basePace: racePace, relative: relative)
             }
         case .noRange:
@@ -562,7 +578,8 @@ public struct PaceZoneConverter {
                 racePaceFinal: racePaceFinal,
                 speedPaceFinal: speedPaceFinal,
                 raceDistanceMeters: raceDistanceMeters,
-                isCompetitive: isCompetitive
+                isCompetitive: isCompetitive,
+                curve: isCurve(workout)
             )
         }
 
@@ -585,6 +602,8 @@ public struct PaceZoneConverter {
             restDistance: workout.restDistance
         )
 
+        // A curve plan's minutes are already what the week needs (see fitLongRuns).
+        if isCurve(workout) { return converted }
         let clamped = clampLongRunDistance(converted,
                                     conversationalPace: conversationalPace,
                                     raceDistanceMeters: raceDistanceMeters,
@@ -966,7 +985,9 @@ public struct PaceZoneConverter {
                 return Int((Double(a) + (Double(b) - Double(a)) * progressionFactor).rounded())
             }
             let racePaceNow = lerp(racePace, racePaceEnd)
-            let easyPaceNow = conversationalPace.map { lerp($0, conversationalPaceEnd) }
+            // Curve plans keep easy running at today's easy pace; hard sessions follow the fitness.
+            let curve = isCurve(event.workout)
+            let easyPaceNow = curve ? conversationalPace : conversationalPace.map { lerp($0, conversationalPaceEnd) }
             let speedPaceNow = speedPace.map { lerp($0, speedPaceEnd) }
 
             // Convert this event's workout with its specific progression
@@ -992,6 +1013,11 @@ public struct PaceZoneConverter {
             var updatedEvent = event
             updatedEvent.workout = convertedWorkout
             return updatedEvent
+        }
+
+        if events.contains(where: { isCurve($0.workout) }) {
+            return fitLongRuns(rendered, meters: raceDistanceMeters ?? 0, isCompetitive: isCompetitive,
+                               isBeginner: isBeginner, isAdvanced: isAdvanced)
         }
 
         // #171 — Deload long-run clamp. Each BUILD-phase deload week's long run renders
@@ -1159,6 +1185,66 @@ public struct PaceZoneConverter {
 
 
         return out
+    }
+
+    static func isCurve(_ workout: Workout) -> Bool { workout.key.hasPrefix("p116.") }
+
+    /// A curve plan's long runs, fitted to the runner's pace: the peak one covers about the
+    /// distance its race calls for, the first stays as planned, and those between move in step,
+    /// so the build keeps its shape. Only their easy minutes change.
+    static func fitLongRuns(_ events: [WorkoutEvent], meters: Int, isCompetitive: Bool,
+                            isBeginner: Bool, isAdvanced: Bool) -> [WorkoutEvent] {
+        let level = isCompetitive ? 3 : isAdvanced ? 2 : isBeginner ? 0 : 1
+        // (kilometers of the peak long run, whether shorter is stretched, most minutes)
+        let table: ([Double], Bool, [Int])
+        switch meters {
+        case ..<7500: table = ([9, 11, 15, 16], false, [60, 60, 85, 85])
+        case ..<12500: table = ([12, 15, 18, 20], false, [80, 85, 95, 105])
+        case ..<15500: table = ([14, 17, 18, 20], true, [110, 115, 110, 115])
+        case ..<18000: table = ([15, 18, 19, 21], true, [115, 120, 115, 120])
+        case ..<25000: table = ([17, 19, 21, 22], true, [135, 130, 125, 120])
+        case ..<35000: table = ([23, 25, 27, 28], true, [170, 165, 155, 155])
+        case ..<44000: table = ([28, 30, 32, 33], true, [185, 180, 170, 165])
+        default: table = ([32, 35, 37, 38], true, [225, 225, 215, 210])
+        }
+        func km(_ w: Workout) -> Double {
+            w.intervals.reduce(0) { sum, iv in
+                if case .paceTarget(let base, let relative) = iv.target, base > 0 { return sum + iv.duration / (Double(base) * relative) }
+                return sum
+            }
+        }
+        let long = events.indices.filter { longRunSubtypes.contains(events[$0].workout.subtype) }
+        guard meters > 0, let peak = long.max(by: { events[$0].workout.duration < events[$1].workout.duration }) else { return events }
+        let distance = km(events[peak].workout)
+        guard distance > 1 else { return events }
+        let minutes = Double(events[peak].workout.duration) / 60
+        var factor = table.0[level] / distance
+        if !table.1 { factor = min(1, factor) }
+        factor = min(max(0.8, min(1.2, factor)), max(1, Double(table.2[level]) / minutes))
+        guard let first = events.map(\.date).min() else { return events }
+        let span = max(1, events[peak].date.timeIntervalSince(first))
+        var out = events
+        for i in long {
+            let w = out[i].workout
+            let share = min(1, max(0, out[i].date.timeIntervalSince(first) / span))
+            let target = (Double(w.duration) * (1 + (factor - 1) * share) / 300).rounded() * 300
+            out[i].workout = openingChanged(w, by: target - Double(w.duration))
+        }
+        return out
+    }
+
+    /// The same session with its opening easy minutes longer or shorter (never under 10).
+    private static func openingChanged(_ w: Workout, by seconds: Double) -> Workout {
+        guard let first = w.intervals.first, abs(seconds) >= 1 else { return w }
+        let change = max(seconds, 600 - first.duration)
+        let opening = WorkoutInterval(id: first.id, type: first.type, duration: first.duration + change,
+                                      distance: first.distance, targetType: first.targetType, target: first.target)
+        let load = Double(w.trainingLoad) + change / 60 * (Double(w.trainingLoad) / max(1, Double(w.duration) / 60))
+        return Workout(id: w.id, title: w.title, type: w.type, subtype: w.subtype, trainingType: w.trainingType,
+                       targetType: w.targetType, duration: w.duration + Int64(change), distance: w.distance, key: w.key,
+                       trainingLoad: Int64(load.rounded()), intervals: [opening] + w.intervals.dropFirst(),
+                       workRestRatio: w.workRestRatio, workDuration: w.workDuration + Int64(change), restDuration: w.restDuration,
+                       workDistance: w.workDistance, restDistance: w.restDistance)
     }
 
     /// Scale a workout to an exact target duration (seconds) — intervals + load scaled —

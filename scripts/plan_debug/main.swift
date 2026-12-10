@@ -1094,6 +1094,57 @@ if mode == "json" {
     print("json → \(jsonPath) (\(out.count) plans)")
 }
 
+// pacejson — plans as a pace runner gets them: CASES="beg:42195:18:30,adv:10000:10:50" (level:meters:weeks:VDOT).
+if mode == "pacejson" {
+    PlanConfiguration.shipAccessibleTier = false
+    let cal = Calendar.current
+    var out: [[String: Any]] = []
+    for item in (ProcessInfo.processInfo.environment["CASES"] ?? "").split(separator: ",") {
+        let p = item.split(separator: ":").map(String.init)
+        let level: RunnerLevel = p[0] == "beg" ? .beginner : p[0] == "int" ? .intermediate : .advanced
+        let meters = Int(p[1])!, weeks = Int(p[2])!, now = VDOT(value: Double(p[3])!)
+        var c = PlanConfiguration.raceConfig(level: level, distanceMeters: meters)
+        c.planner = planner
+        let start = cal.date(from: DateComponents(year: 2027, month: 1, day: 4))!
+        let race = cal.date(byAdding: .day, value: weeks * 7 - 1, to: start)!
+        if !c.trainingDays.contains(0) { c.trainingDays = Array(c.trainingDays.sorted().dropLast()) + [0] }
+        c.longestWorkoutDay = 0
+        let mi: [Double] = meters < 7500 ? [15, 25, 35] : meters < 15000 ? [20, 35, 45] : meters < 30000 ? [25, 40, 50] : [30, 45, 55]
+        let l = level == .beginner ? 0 : level == .intermediate ? 1 : 2
+        let ceiling = VDOT.adaptationCeiling(baseCap: [8.0, 9, 10][l], current: now)
+        let end = now.projected(afterWeeks: weeks, perWeek: (0.005 * mi[l] + 0.04 * Double(l + 1)) * VDOT.newnessBoost(current: now), adaptationCeiling: ceiling)
+        func rp(_ v: VDOT) -> Int { SeasonPlanBuilder.racePace(distanceMeters: meters, vdot: v)! }
+        let hr = createMarathonPlanV3(startDate: start, raceDate: race, from: workouts, planId: UUID(), config: c)
+        let events = PaceZoneConverter.applyPaceProgression(
+            to: hr, racePace: rp(now), conversationalPace: now.easyPaceSecondsPerKm, speedPace: now.fiveKPaceSecondsPerKm,
+            config: level == .beginner ? .beginner : level == .intermediate ? .intermediate : .advanced, startDate: start, endDate: race,
+            racePaceEnd: rp(end), conversationalPaceEnd: end.easyPaceSecondsPerKm, speedPaceEnd: end.fiveKPaceSecondsPerKm,
+            raceDistanceMeters: meters, isBeginner: level == .beginner, isAdvanced: level == .advanced)
+        var list: [[String: Any]] = []
+        for week in 0..<weeks {
+            let from = cal.date(byAdding: .day, value: week * 7, to: start)!, to = cal.date(byAdding: .day, value: 7, to: from)!
+            var runs: [[String: Any]] = []
+            for e in events where e.date >= from && e.date < to && e.workout.type != .race {
+                var segments: [[String: Any]] = []
+                for iv in e.workout.intervals {
+                    var pace = 0
+                    if case .paceTarget(let b, let r) = iv.target { pace = Int(Double(b) * r) }
+                    segments.append(["role": iv.type.rawValue.lowercased(), "seconds": Int(iv.duration.rounded()), "pace": pace])
+                }
+                var run: [String: Any] = ["minutes": Int(e.workout.duration) / 60, "subtype": e.workout.subtype.rawValue]
+                run["day"] = cal.component(.weekday, from: e.date) - 1
+                run["segments"] = segments
+                runs.append(run)
+            }
+            list.append(["workouts": runs])
+        }
+        out.append(["case": String(item), "days": c.trainingDays.count, "weeksData": list,
+                    "now": ["fiveK": now.predictedTime(forDistanceMeters: 5000)!, "race": now.predictedTime(forDistanceMeters: meters)!, "easy": now.easyPaceSecondsPerKm],
+                    "goal": end.predictedTime(forDistanceMeters: meters)!])
+    }
+    try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]).write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["JSON_OUT"] ?? "pace.json"))
+}
+
 // seasonjson — the eight multi-race seasons of the 1.16 study, in the json mode's shape (JSON_OUT).
 if mode == "seasonjson" {
     PlanConfiguration.shipAccessibleTier = false   // the full tier, like the json cases
