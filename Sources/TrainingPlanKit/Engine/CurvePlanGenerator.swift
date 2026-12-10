@@ -111,7 +111,7 @@ struct PlanCurve {
         return Range(week: week, long: long)
     }
 
-    private static func usualDays(_ c: PlanConfiguration) -> Int {
+    static func usualDays(_ c: PlanConfiguration) -> Int {
         let column = c.distance < 7500 ? 0 : c.distance < 12500 ? 1 : c.distance < 25000 ? 2 : 3
         switch c.runnerLevel {
         case .beginner: return [2, 2, 3, 4][column]
@@ -201,12 +201,20 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     private struct Plan { var kinds: [Kind]; var raceLong = false }
     private var budget: Int?
 
-    override var ownRecoveryWeeks: Set<Int>? { Set(PlanCurve.recoveryWeeks(shownBuild).map { $0 + weeksToTrim }) }
+    /// The weeks written out for this level and distance, where there are some.
+    private lazy var rows: [PlanRow]? = PlanRow.plan(config, weeks: shownWeeks)
+
+    override var ownRecoveryWeeks: Set<Int>? {
+        let weeks = rows.map { rows in Set(rows.indices.filter { rows[$0].recovery }) } ?? PlanCurve.recoveryWeeks(shownBuild)
+        return Set(weeks.map { $0 + weeksToTrim })
+    }
 
     override func buildWeek(week generated: Int) {
         let week = max(0, generated - weeksToTrim)   // dropped weeks are never shown
         if generated == actualWeeksToGenerate - 1 {
             workoutsByWeek[generated] = distinct(raceWeek())
+        } else if let rows, week < rows.count {
+            workoutsByWeek[generated] = distinct(written(rows[week], progress: Double(week) / Double(max(1, rows.count))))
         } else if week < shownBuild {
             workoutsByWeek[generated] = distinct(trainingWeek(curve.build[week], week: week))
         } else if let peak = curve.build.max(by: { $0.minutes < $1.minutes }) {
@@ -279,7 +287,8 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     private var minEasy: Int { level == 0 ? 25 : 30 }
 
     /// Runs of different lengths (so no two are the same run), longest first.
-    private func easyLengths(_ minutes: Int, runs: Int, longest: Int, mediumLong: Bool) -> [Int] {
+    private func easyLengths(_ minutes: Int, runs: Int, longest: Int, mediumLong: Bool, least: Int? = nil) -> [Int] {
+        let minEasy = least ?? self.minEasy
         var left = minutes, out: [Int] = []
         for n in 0..<runs {
             let even = Double(left) / Double(runs - n)
@@ -290,6 +299,60 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
             left -= length
         }
         return out.sorted(by: >)
+    }
+
+    /// A written-out week: its long run, its hard sessions, strides, and easy runs for the rest.
+    private func written(_ row: PlanRow, progress: Double) -> [Session] {
+        var sessions: [Session] = [("long", row.longFast.map { raceLong(row.long, $0.reps, $0.minutes) } ?? plainLong(row.long))]
+        for session in row.hard.prefix(days - 1) {
+            let rung = (session.reps, session.minutes), workout: Workout
+            switch session.kind {
+            case .hills: workout = hills((session.reps, session.minutes * 60))
+            case .intervals: workout = intervals(rung)
+            case .racePace: workout = racePace(rung)
+            case .threshold:
+                workout = session.reps == 1
+                    ? make(.threshold, .thresholdRun, "Threshold Run (\(Int(session.minutes))min)", reps(1, session.minutes * 60, .threshold, jog: 0))
+                    : tempo(rung)
+            }
+            sessions.append((Self.slot(workout.subtype), workout))
+        }
+        let runs = days - sessions.count
+        guard runs > 0 else { return sessions }
+        let least = level == 0 ? 20 : 30
+        // More or fewer days than the plan's own keep its sessions and change its easy running.
+        let left = PlanRow.minutes(row, config) - sessions.reduce(0) { $0 + $1.workout.minutes }
+        var lengths = easyLengths(max(left, runs * least), runs: runs, longest: max(least, min(row.long, 100)),
+                                  mediumLong: config.isMarathonClass && level >= 1 && !row.recovery, least: least)
+        let minutes = min(lengths.removeLast(), 50)
+        sessions.append(level == 0 && !row.hard.isEmpty && row.recovery
+            ? ("easy", easy(minutes)) : ("easy_strides", strides(minutes: minutes, reps: level == 0 ? 4 : progress < 0.5 ? 6 : 8)))
+        for minutes in lengths { sessions.append(("easy", easy(minutes))) }
+        return sessions
+    }
+
+    private func plainLong(_ minutes: Int) -> Workout {
+        make(.steadyLong, .longRun, "Long Run", [Step(seconds: Double(minutes * 60), pace: .easy)], roundUp: false)
+    }
+
+    /// A long run with race-pace blocks near its end.
+    private func raceLong(_ length: Int, _ n: Int, _ minutes: Double) -> Workout {
+        let float: Double = config.isMarathonClass && minutes >= 10 ? 5 : minutes >= 8 ? 3 : 2
+        let lead = Double(length - 10) - Double(n) * minutes - Double(n - 1) * float
+        guard lead >= 10 else { return plainLong(length) }
+        var steps = [Step(seconds: lead * 60, pace: .easy)]
+        for block in 0..<n {
+            if block > 0 { steps.append(Step(seconds: float * 60, pace: .easy)) }
+            steps.append(Step(seconds: minutes * 60, pace: .goal))
+        }
+        steps.append(Step(seconds: 600, pace: .easy))
+        let work = Int(Double(n) * minutes)
+        let (subtype, name): (WorkoutSubtype, String) = config.isMarathonClass ? (.raceRehearsalM, "MP")
+            : config.isLongRaceClass ? (.raceRehearsalHM, "HMP") : (.raceRehearsal10K, "10KP")
+        guard config.distance >= 7500, isSubtypeEligible(subtype) else {
+            return make(.progressiveLong, .longRun, "Progressive Long Run", steps, roundUp: false)
+        }
+        return make(subtype, .longRun, "Race Rehearsal (\(work)min @ \(name))", steps, roundUp: false)
     }
 
     // MARK: - Which hard sessions
@@ -554,7 +617,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     /// Short runs, a few minutes at race pace early in the week, strides, and the race.
     private func raceWeek() -> [Session] {
         let count = max(1, min(4, days - 1))
-        let peak = curve.build.map(\.minutes).max() ?? 120
+        let peak = rows?.map(\.minutes).max() ?? curve.build.map(\.minutes).max() ?? 120
         let total = min(Double(peak) * 0.3, Double(count) * 30)
         var out: [Session] = []
         for n in 0..<count {

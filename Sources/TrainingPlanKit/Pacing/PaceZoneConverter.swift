@@ -339,7 +339,7 @@ public struct PaceZoneConverter {
                 if curve, subtype != .strides, subtype != .tenkPace, subtype != .raceRehearsal10K {
                     // Curve sessions run at the pace they're named for: 5K pace is the 5K race's,
                     // 5K-effort reps and hills are today's 5K pace, threshold stays an hour's effort.
-                    if subtype == .fivekPace {
+                    if subtype == .fivekPace || subtype == .progressiveLong && zone >= 5 {
                         roundToFive = false
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
