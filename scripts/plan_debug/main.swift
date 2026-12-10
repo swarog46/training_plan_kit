@@ -1094,6 +1094,58 @@ if mode == "json" {
     print("json → \(jsonPath) (\(out.count) plans)")
 }
 
+// seasonjson — the eight multi-race seasons of the 1.16 study, in the json mode's shape (JSON_OUT).
+if mode == "seasonjson" {
+    let cal = Calendar.current
+    let start = cal.date(from: DateComponents(year: 2027, month: 1, day: 4))!   // a Monday
+    let seasons: [(String, RunnerLevel, [Int], [(Int, Int)])] = [
+        ("A", .intermediate, [2, 4, 6, 0], [(10, 10000), (30, 42195)]),
+        ("B", .beginner, [2, 4, 0], [(10, 10000), (27, 21097)]),
+        ("C", .advanced, [1, 2, 4, 6, 0], [(14, 21097), (33, 42195)]),
+        ("D", .intermediate, [2, 4, 6, 0], [(13, 21097), (18, 42195)]),
+        ("E", .intermediate, [2, 4, 6, 0], [(8, 5000), (18, 10000), (33, 21097)]),
+        ("F", .advanced, [1, 2, 4, 6, 0], [(16, 42195), (37, 42195)]),
+        ("G", .advanced, [1, 2, 4, 6, 0], [(9, 10000), (23, 21097)]),
+        ("H", .beginner, [2, 4, 6, 0], [(13, 21097), (34, 42195)]),
+    ]
+    var out: [[String: Any]] = []
+    for (name, level, days, list) in seasons {
+        let races = list.map { SeasonRace(date: cal.date(byAdding: .day, value: $0.0 * 7 - 1, to: start)!, distanceMeters: $0.1) }
+        let layout = SeasonPlanner.layout(races: races, start: start, level: level)
+        let events = SeasonPlanBuilder.build(layout, level: level, catalog: workouts, planId: UUID(), config: { block in
+            var c: PlanConfiguration
+            if case .bridge = block.kind {
+                c = level == .beginner ? .maintenanceBeginner : level == .advanced ? .maintenanceAdvanced : .maintenanceIntermediate
+            } else {
+                var race = 0
+                if case .build(let i) = block.kind { race = i } else if case .recovery(let i) = block.kind { race = i }
+                c = .raceConfig(level: level, distanceMeters: layout.races[race].distanceMeters)
+            }
+            c.trainingDays = days
+            c.longestWorkoutDay = 0
+            c.planner = planner
+            return c
+        })
+        var weeks: [[String: Any]] = []
+        for week in 0..<list.last!.0 {
+            let from = cal.date(byAdding: .day, value: week * 7, to: start)!, to = cal.date(byAdding: .day, value: 7, to: from)!
+            weeks.append(["workouts": events.filter { $0.date >= from && $0.date < to }.map { e -> [String: Any] in
+                ["minutes": Int(e.workout.duration) / 60, "race": e.workout.type == .race, "subtype": e.workout.subtype.rawValue,
+                 "meters": Int(e.workout.distance),
+                 "block": layout.blocks.last { $0.start <= e.date }.flatMap { b -> Int? in if case .build(let i) = b.kind { return races[i].distanceMeters }; return nil } ?? 0,
+                 "segments": e.workout.intervals.map { iv -> [String: Any] in
+                     var s: [String: Any] = ["role": iv.type.rawValue.lowercased(), "seconds": Int(iv.duration.rounded())]
+                     if let z = iv.zone { s["zone"] = z }
+                     return s
+                 }]
+            }])
+        }
+        out.append(["label": name, "priorities": layout.priorities.map(\.rawValue), "issues": "\(layout.issues)", "weeksData": weeks])
+    }
+    let data = try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
+    try! data.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["JSON_OUT"] ?? "seasons.json"))
+}
+
 // season [beg|int|adv] — multi-race seasons, one line per week: block, minutes, load, longest run,
 // week-on-week change, ACWR (load / mean of the 4 weeks before), sessions (E L Q I, R race).
 if mode == "season" {

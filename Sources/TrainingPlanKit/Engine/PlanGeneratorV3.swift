@@ -1529,6 +1529,20 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
 /// so paces/targets and the workout's shape are preserved.
 func rescaledV3(_ w: Workout, toSeconds target: Int64) -> Workout {
     guard w.duration > 0, target > 0, target != w.duration else { return w }
+    // A curve plan's session keeps its reps whole: the opening easy minutes change instead.
+    if w.key.hasPrefix("p116."), w.intervals.count > 1, let first = w.intervals.first,
+       first.duration + Double(target - w.duration) >= 480 {
+        let change = Double(target - w.duration)
+        let opening = WorkoutInterval(id: first.id, type: first.type, duration: first.duration + change,
+                                      distance: first.distance, targetType: first.targetType, target: first.target)
+        let load = Double(w.trainingLoad) + change / 60 * (first.type == .work ? 72 : 40)
+        return Workout(id: w.id, title: w.title, type: w.type, subtype: w.subtype, trainingType: w.trainingType,
+                       targetType: w.targetType, duration: target, distance: w.distance, key: w.key,
+                       trainingLoad: Int64(max(0, load).rounded()), intervals: [opening] + w.intervals.dropFirst(),
+                       workRestRatio: w.workRestRatio,
+                       workDuration: w.workDuration + (first.type == .work ? Int64(change) : 0), restDuration: w.restDuration,
+                       workDistance: w.workDistance, restDistance: w.restDistance)
+    }
     let f = Double(target) / Double(w.duration)
     let ivs = w.intervals.map {
         WorkoutInterval(id: $0.id, type: $0.type, duration: $0.duration * f,

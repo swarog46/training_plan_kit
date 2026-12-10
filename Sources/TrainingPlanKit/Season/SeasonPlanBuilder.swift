@@ -27,18 +27,20 @@ public enum SeasonPlanBuilder {
         var season: [WorkoutEvent] = []
         // What each race distance's earlier blocks ran, so a second block of it varies its sessions.
         var doneByDistance: [Int: Set<String>] = [:]
-        for block in layout.blocks {
+        for block in aligned(layout.blocks, config: config) {
             var blockConfig = config(block)
             let distance = block.buildRace.map { layout.races[$0].distanceMeters }
             if let distance { blockConfig.sessionsDoneBefore = doneByDistance[distance] ?? [] }
+            if block.buildRace != nil, blockConfig.planner == .curve { blockConfig.carried = carried(season, into: block.start) }
             var events = training(for: block, level: level, catalog: catalog, planId: planId, config: blockConfig)
             if let distance { doneByDistance[distance, default: []].formUnion(events.map(\.workout.key)) }
             // Blocks share their boundary day: a tune-up on it goes to the later block only.
             let tuneUps = layout.races.indices.filter { i in
-                layout.priorities[i] == .tuneUp && layout.blocks.last { $0.contains(layout.races[i].date) } == block
+                layout.priorities[i] == .tuneUp && layout.blocks.last { $0.contains(layout.races[i].date) }?.kind == block.kind
             }
             for i in tuneUps {
-                events = addTuneUp(layout.races[i], to: events, level: level, catalog: catalog, planId: planId)
+                events = addTuneUp(layout.races[i], to: events, level: level, catalog: catalog, planId: planId,
+                                   easeRacePace: blockConfig.planner == .curve)
             }
             events = render(block, events).map { pacingRaceDay($0, layout: layout, fitness: fitness) }
             // Across blocks too, after render (a pace render resizes long runs to its km window).
@@ -49,6 +51,32 @@ public enum SeasonPlanBuilder {
             season += events.map { var e = $0; if e.planWeekIndex >= 0 { e.planWeekIndex += offset }; return e }
         }
         return season
+    }
+
+    /// Curve blocks start the weekday after their race's, so their weeks end on race day like a
+    /// single plan's: the last long run stays a week out, and no block opens with one.
+    static func aligned(_ blocks: [SeasonBlock], config: (SeasonBlock) -> PlanConfiguration) -> [SeasonBlock] {
+        var out = blocks
+        for index in out.indices.dropFirst() where out[index].buildRace != nil && config(out[index]).planner == .curve {
+            let block = out[index], before = out[index - 1]
+            let days = Calendar.current.dateComponents([.day], from: block.start, to: block.end).day ?? 0
+            let start = SeasonPlanner.adding((days + 1) % 7, to: block.start)
+            guard start > block.start, start < block.end else { continue }
+            out[index] = SeasonBlock(kind: block.kind, start: start, end: block.end)
+            out[index - 1] = SeasonBlock(kind: before.kind, start: before.start, end: start)
+        }
+        return out
+    }
+
+    /// The fullest seven days and the longest training run of the ten weeks before `start`.
+    static func carried(_ season: [WorkoutEvent], into start: Date) -> (week: Int, longRun: Int)? {
+        let cal = Calendar.current
+        let from = cal.date(byAdding: .day, value: -70, to: start)!
+        let recent = season.filter { $0.date >= from && $0.workout.type != .race }
+        guard let longest = recent.map(\.workout.duration).max() else { return nil }
+        let weeks = Dictionary(grouping: recent) { (cal.dateComponents([.day], from: $0.date, to: start).day ?? 0) / 7 }
+        let fullest = weeks.values.map { $0.reduce(0) { $0 + Int($1.workout.duration) } }.max() ?? 0
+        return (fullest / 60, Int(longest) / 60)
     }
 
     static func training(for block: SeasonBlock, level: RunnerLevel,
@@ -91,7 +119,7 @@ public enum SeasonPlanBuilder {
     /// in the 5 days before, no other hard run or long run in the 4 before, and easy running
     /// after (5 days after a 15K or longer, 2 after a shorter race).
     static func addTuneUp(_ race: SeasonRace, to events: [WorkoutEvent], level: RunnerLevel,
-                          catalog: [Workout], planId: UUID) -> [WorkoutEvent] {
+                          catalog: [Workout], planId: UUID, easeRacePace: Bool = false) -> [WorkoutEvent] {
         let cal = Calendar.current
         guard let raceWorkout = createRaceWorkout(level: level, distance: Int64(race.distanceMeters)) else { return events }
         let easyDaysAfter = race.distanceMeters >= 15000 ? 5 : 2
@@ -101,7 +129,8 @@ public enum SeasonPlanBuilder {
             let category = determineWorkoutCategory(workout: out[i].workout)
             let clear = (-5 ... -1).contains(offset) && category == .interval
                 || (-4 ... -1).contains(offset) || (1...easyDaysAfter).contains(offset)
-            guard clear, category != .easy, let easy = easyRun(minutes: 35, catalog: catalog) else { continue }
+            guard clear, category != .easy || easeRacePace && [.marathonPace, .tempo, .strides].contains(out[i].workout.subtype),
+                  let easy = easyRun(minutes: 35, catalog: catalog) else { continue }
             out[i].workout = easy
         }
         var e = WorkoutEvent(workout: raceWorkout, planId: planId, date: race.date)
