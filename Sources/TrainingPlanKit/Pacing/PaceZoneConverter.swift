@@ -988,7 +988,7 @@ public struct PaceZoneConverter {
             // Curve plans keep easy running at today's easy pace; hard sessions follow the fitness.
             let curve = isCurve(event.workout)
             let easyPaceNow = curve ? conversationalPace : conversationalPace.map { lerp($0, conversationalPaceEnd) }
-            let speedPaceNow = speedPace.map { lerp($0, speedPaceEnd) }
+            let speedPaceNow = speedPace.map { curve ? ($0 + lerp($0, speedPaceEnd)) / 2 : lerp($0, speedPaceEnd) }
 
             // Convert this event's workout with its specific progression
             let convertedWorkout = convertHRWorkoutToPace(

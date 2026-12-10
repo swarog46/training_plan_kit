@@ -1544,6 +1544,7 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
     var sessions = week
     if let index = sessions.firstIndex(where: { $0.type == "long" }) { out.append((sessions.remove(at: index).workout, long)) }
     let days = config.trainingDays.filter { $0 != long }.sorted { ($0 - long + 7) % 7 < ($1 - long + 7) % 7 }
+    let longMinutes = (out.first?.workout.duration ?? 0) / 60
     let hard = sessions.filter { !$0.type.hasPrefix("easy") }, easy = sessions.filter { $0.type.hasPrefix("easy") }
     func after(_ day: Int) -> Int { (day - long + 7) % 7 }
     var best: (cost: Int, days: [Int])?
@@ -1551,8 +1552,10 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
         if chosen.count == hard.count {
             var cost = 0
             for (n, day) in chosen.enumerated() {
-                cost += after(day) == 6 ? 6 : after(day) == 1 ? 3 : 0
+                cost += after(day) == 6 ? 6 : after(day) == 1 ? (longMinutes >= 100 ? 4 : 1) : 0
                 for other in chosen.dropFirst(n + 1) { cost += abs(after(day) - after(other)) == 1 ? 8 : 0 }
+                // An easy run between two hard ones.
+                if n > 0, let i = days.firstIndex(of: day), i > 0, days[i - 1] == chosen[n - 1] { cost += 3 }
             }
             if best == nil || cost < best!.cost { best = (cost, chosen) }
             return

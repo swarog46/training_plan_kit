@@ -1112,7 +1112,10 @@ if mode == "pacejson" {
         let mi: [Double] = meters < 7500 ? [15, 25, 35] : meters < 15000 ? [20, 35, 45] : meters < 30000 ? [25, 40, 50] : [30, 45, 55]
         let l = level == .beginner ? 0 : level == .intermediate ? 1 : 2
         let ceiling = VDOT.adaptationCeiling(baseCap: [8.0, 9, 10][l], current: now)
-        let end = now.projected(afterWeeks: weeks, perWeek: (0.005 * mi[l] + 0.04 * Double(l + 1)) * VDOT.newnessBoost(current: now), adaptationCeiling: ceiling)
+        let full = now.projected(afterWeeks: weeks, perWeek: (0.005 * mi[l] + 0.04 * Double(l + 1)) * VDOT.newnessBoost(current: now), adaptationCeiling: ceiling)
+        // PROJ=0.5 halves the predicted gain.
+        let gain = Double(ProcessInfo.processInfo.environment["PROJ"] ?? "1")!
+        let end = VDOT(value: now.value + (full.value - now.value) * gain)
         func rp(_ v: VDOT) -> Int { SeasonPlanBuilder.racePace(distanceMeters: meters, vdot: v)! }
         let hr = createMarathonPlanV3(startDate: start, raceDate: race, from: workouts, planId: UUID(), config: c)
         let events = PaceZoneConverter.applyPaceProgression(
