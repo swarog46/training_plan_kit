@@ -1342,6 +1342,12 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
             remainingWorkouts = []
         }
 
+        if config.planner == .curve, config.distance > 0 {
+            assignedWorkouts = curveDays(weekWorkouts, config: config, raceWeek: weekIndex == totalWeeks - 1 ? normalizedRaceDate : nil)
+            remainingDays = []
+            remainingWorkouts = []
+        }
+
         // Assign long run to longest day
         if let longIndex = remainingWorkouts.firstIndex(where: { $0.type.contains("long") }) {
             let longRun = remainingWorkouts.remove(at: longIndex)
@@ -1521,6 +1527,44 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
     }
     
     return events.sorted { $0.date < $1.date }
+}
+
+/// A curve plan's week on its days: the long run on its own day, hard sessions as far as they
+/// go from it and from each other, easy runs in between. Race week keeps clear of race day.
+func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfiguration, raceWeek: Date?) -> [(workout: Workout, dayOfWeek: Int)] {
+    let long = config.longestWorkoutDay
+    if let raceWeek {
+        let raceDay = Calendar.current.component(.weekday, from: raceWeek) - 1
+        // Days left before the race, first to last; sessions come in that order.
+        var days = config.trainingDays.filter { $0 != raceDay }.sorted { ($0 - raceDay + 7) % 7 < ($1 - raceDay + 7) % 7 }
+        if days.count > week.count { days = Array(days.prefix(week.count)) }
+        return zip(week, days).map { ($0.workout, $1) }
+    }
+    var out: [(workout: Workout, dayOfWeek: Int)] = []
+    var sessions = week
+    if let index = sessions.firstIndex(where: { $0.type == "long" }) { out.append((sessions.remove(at: index).workout, long)) }
+    let days = config.trainingDays.filter { $0 != long }.sorted { ($0 - long + 7) % 7 < ($1 - long + 7) % 7 }
+    let hard = sessions.filter { !$0.type.hasPrefix("easy") }, easy = sessions.filter { $0.type.hasPrefix("easy") }
+    func after(_ day: Int) -> Int { (day - long + 7) % 7 }
+    var best: (cost: Int, days: [Int])?
+    func pick(_ from: Int, _ chosen: [Int]) {
+        if chosen.count == hard.count {
+            var cost = 0
+            for (n, day) in chosen.enumerated() {
+                cost += after(day) == 6 ? 6 : after(day) == 1 ? 3 : 0
+                for other in chosen.dropFirst(n + 1) { cost += abs(after(day) - after(other)) == 1 ? 8 : 0 }
+            }
+            if best == nil || cost < best!.cost { best = (cost, chosen) }
+            return
+        }
+        for index in from..<max(from, days.count) { pick(index + 1, chosen + [days[index]]) }
+    }
+    if hard.count <= days.count { pick(0, []) }
+    let hardDays = best?.days ?? Array(days.prefix(hard.count))
+    out += zip(hard, hardDays).map { ($0.workout, $1) }
+    // The easy run right after the long run is the shortest one; the rest follow in their order.
+    out += zip(easy.sorted { $0.workout.duration < $1.workout.duration }, days.filter { !hardDays.contains($0) }).map { ($0.workout, $1) }
+    return out
 }
 
 // MARK: - Week composition (R8)

@@ -31,8 +31,20 @@ public enum SeasonPlanBuilder {
             var blockConfig = config(block)
             let distance = block.buildRace.map { layout.races[$0].distanceMeters }
             if let distance { blockConfig.sessionsDoneBefore = doneByDistance[distance] ?? [] }
-            if block.buildRace != nil, blockConfig.planner == .curve { blockConfig.carried = carried(season, into: block.start) }
+            if block.buildRace != nil, blockConfig.planner == .curve {
+                if season.isEmpty, let goal = layout.blocks.last, goal.kind != block.kind {
+                    // The season opens where its goal race's own plan would, if that's more.
+                    let range = PlanCurve.range(config(goal))
+                    blockConfig.carried = (range.week.0, range.long.0)
+                } else if let before = carried(season, into: block.start) {
+                    blockConfig.carried = (before.week * 17 / 20, before.longRun * 17 / 20)
+                }
+            }
             var events = training(for: block, level: level, catalog: catalog, planId: planId, config: blockConfig)
+            if case .recovery(let race) = block.kind, blockConfig.planner == .curve, let before = carried(season, into: block.start) {
+                events = easyWeeks(events, after: layout.races[race].distanceMeters, from: block.start, load: before,
+                                   longDay: blockConfig.longestWorkoutDay)
+            }
             if let distance { doneByDistance[distance, default: []].formUnion(events.map(\.workout.key)) }
             // Blocks share their boundary day: a tune-up on it goes to the later block only.
             let tuneUps = layout.races.indices.filter { i in
@@ -77,6 +89,28 @@ public enum SeasonPlanBuilder {
         let weeks = Dictionary(grouping: recent) { (cal.dateComponents([.day], from: $0.date, to: start).day ?? 0) / 7 }
         let fullest = weeks.values.map { $0.reduce(0) { $0 + Int($1.workout.duration) } }.max() ?? 0
         return (fullest / 60, Int(longest) / 60)
+    }
+
+    /// A curve season's recovery weeks: easy running at a share of the weeks before the race.
+    static func easyWeeks(_ events: [WorkoutEvent], after meters: Int, from start: Date,
+                          load: (week: Int, longRun: Int), longDay: Int) -> [WorkoutEvent] {
+        let cal = Calendar.current
+        let shares = meters < 16094 ? [0.65] : meters < 30001 ? [0.5, 0.72] : [0.35, 0.52, 0.7, 0.75]
+        var out = events
+        func week(_ e: WorkoutEvent) -> Int { (cal.dateComponents([.day], from: start, to: e.date).day ?? 0) / 7 }
+        for (number, indices) in Dictionary(grouping: out.indices, by: { week(out[$0]) }) {
+            let share = shares[min(number, shares.count - 1)]
+            let total = Double(load.week) * share
+            let long = indices.first { cal.component(.weekday, from: out[$0].date) - 1 == longDay && indices.count > 1 }
+            // The long run comes back last, and never takes more than 40% of the week.
+            let longMinutes = min(Double(load.longRun) * share, total * 0.4)
+            let each = (total - (long == nil ? 0 : longMinutes)) / Double(max(1, indices.count - (long == nil ? 0 : 1)))
+            for i in indices {
+                let minutes = max(25, min(i == long ? 100 : 60, i == long ? longMinutes : each))
+                out[i].workout = rescaledV3(out[i].workout, toSeconds: Int64((minutes / 5).rounded()) * 300)
+            }
+        }
+        return out
     }
 
     static func training(for block: SeasonBlock, level: RunnerLevel,
@@ -127,12 +161,17 @@ public enum SeasonPlanBuilder {
         for i in out.indices {
             let offset = cal.dateComponents([.day], from: race.date, to: out[i].date).day ?? 0
             let category = determineWorkoutCategory(workout: out[i].workout)
-            let clear = (-5 ... -1).contains(offset) && category == .interval
+            let clear = (-5 ... -1).contains(offset) && (category == .interval || easeRacePace)
                 || (-4 ... -1).contains(offset) || (1...easyDaysAfter).contains(offset)
             guard clear, category != .easy || easeRacePace && [.marathonPace, .tempo, .strides].contains(out[i].workout.subtype),
                   let easy = easyRun(minutes: 35, catalog: catalog) else { continue }
             out[i].workout = easy
         }
+        // The first long run after a longer tune-up is two thirds of itself.
+        if easeRacePace, race.distanceMeters >= 15000, let i = out.indices.first(where: {
+            let offset = cal.dateComponents([.day], from: race.date, to: out[$0].date).day ?? 0
+            return (6...9).contains(offset) && out[$0].workout.duration > 90 * 60
+        }) { out[i].workout = rescaledV3(out[i].workout, toSeconds: out[i].workout.duration * 2 / 3 / 300 * 300) }
         var e = WorkoutEvent(workout: raceWorkout, planId: planId, date: race.date)
         e.planWeekIndex = out.min { abs($0.date.timeIntervalSince(race.date)) < abs($1.date.timeIntervalSince(race.date)) }?
             .planWeekIndex ?? -1

@@ -1096,6 +1096,7 @@ if mode == "json" {
 
 // seasonjson — the eight multi-race seasons of the 1.16 study, in the json mode's shape (JSON_OUT).
 if mode == "seasonjson" {
+    PlanConfiguration.shipAccessibleTier = false   // the full tier, like the json cases
     let cal = Calendar.current
     let start = cal.date(from: DateComponents(year: 2027, month: 1, day: 4))!   // a Monday
     let seasons: [(String, RunnerLevel, [Int], [(Int, Int)])] = [
