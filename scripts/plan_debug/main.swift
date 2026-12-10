@@ -1104,6 +1104,9 @@ if mode == "pacejson" {
         let level: RunnerLevel = p[0] == "beg" ? .beginner : p[0] == "int" ? .intermediate : p[0] == "cmp" ? .competitive : .advanced
         let meters = Int(p[1])!, weeks = Int(p[2])!, now = VDOT(value: Double(p[3])!)
         var c = PlanConfiguration.raceConfig(level: level, distanceMeters: meters)
+        // raceConfig has no Pro: the app sells Pro for the half and the marathon only.
+        let pro = level == .competitive
+        if pro { c = meters > 30000 ? .competitive42Default : .competitive21Default }
         c.planner = planner
         let start = cal.date(from: DateComponents(year: 2027, month: 1, day: 4))!
         let race = cal.date(byAdding: .day, value: weeks * 7 - 1, to: start)!
@@ -1119,10 +1122,10 @@ if mode == "pacejson" {
         func rp(_ v: VDOT) -> Int { SeasonPlanBuilder.racePace(distanceMeters: meters, vdot: v)! }
         let hr = createMarathonPlanV3(startDate: start, raceDate: race, from: workouts, planId: UUID(), config: c)
         let events = PaceZoneConverter.applyPaceProgression(
-            to: hr, racePace: rp(now), conversationalPace: now.easyPaceSecondsPerKm, speedPace: now.fiveKPaceSecondsPerKm,
-            config: level == .beginner ? .beginner : level == .intermediate ? .intermediate : .advanced, startDate: start, endDate: race,
-            racePaceEnd: rp(end), conversationalPaceEnd: end.easyPaceSecondsPerKm, speedPaceEnd: end.fiveKPaceSecondsPerKm,
-            raceDistanceMeters: meters, isBeginner: level == .beginner, isAdvanced: level == .advanced)
+            to: hr, racePace: rp(pro ? end : now), conversationalPace: now.easyPaceSecondsPerKm, speedPace: now.fiveKPaceSecondsPerKm,
+            config: level == .beginner ? .beginner : level == .intermediate ? .intermediate : pro ? .competitive : .advanced, startDate: start, endDate: race,
+            racePaceEnd: pro ? nil : rp(end), conversationalPaceEnd: pro ? nil : end.easyPaceSecondsPerKm, speedPaceEnd: pro ? nil : end.fiveKPaceSecondsPerKm,
+            raceDistanceMeters: meters, isCompetitive: pro, isBeginner: level == .beginner, isAdvanced: level == .advanced)
         var list: [[String: Any]] = []
         for week in 0..<weeks {
             let from = cal.date(byAdding: .day, value: week * 7, to: start)!, to = cal.date(byAdding: .day, value: 7, to: from)!

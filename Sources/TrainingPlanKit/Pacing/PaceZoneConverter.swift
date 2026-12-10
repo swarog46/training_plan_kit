@@ -345,12 +345,15 @@ public struct PaceZoneConverter {
                     } else if zone >= 5 || isHills || isLadder {
                         // Barely quicker through the plan: today's fitness, not the one it aims for.
                         roundToFive = false
-                        newTarget = .paceTarget(basePace: speedPace, relative: raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
-                            ? (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) - 0.02 * progressionFactor : (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) + 0.025 * progressionFactor)
+                        // (A Pro's anchor stands still, so there is nothing to hold back.)
+                        newTarget = .paceTarget(basePace: speedPace, relative: isCompetitive || raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
+                            ? (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) + (isCompetitive && interval.duration >= 240 ? 0.01 : 0) : (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) + 0.025 * progressionFactor)
                     } else {
                         // An hour's effort, a little quicker as the weeks go.
                         roundToFive = false
-                        newTarget = .paceTarget(basePace: speedPace, relative: 1.075 - 0.015 * progressionFactor)
+                        // A 5K plan's pace anchor already moves to the goal, so its tempos hardly add to it.
+                        let short = !isCompetitive && raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
+                        newTarget = .paceTarget(basePace: speedPace, relative: (isCompetitive && (raceDistanceMeters ?? 0) < 30000 ? 1.055 : 1.075) - (short ? 0.005 : isCompetitive ? 0.01 : 0.015) * progressionFactor)
                     }
                     break
                 }
@@ -428,7 +431,7 @@ public struct PaceZoneConverter {
                     relative *= 0.95
                 }
                 // A curve plan runs easy a touch slower, its easy days slowest.
-                if curve, zone == 2 { relative *= subtype == .easy || subtype == .strides ? 1.04 : 1.02 }
+                if curve, zone == 2 { relative *= (subtype == .easy || subtype == .strides ? 1.04 : 1.02) - (isCompetitive ? (raceDistanceMeters ?? 0) < 30000 ? 0.01 : 0.04 : 0) }
                 newTarget = .paceTarget(basePace: racePace, relative: relative)
             }
         case .noRange:
