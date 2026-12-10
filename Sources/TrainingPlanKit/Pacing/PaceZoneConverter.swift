@@ -346,7 +346,7 @@ public struct PaceZoneConverter {
                         // Barely quicker through the plan: today's fitness, not the one it aims for.
                         roundToFive = false
                         newTarget = .paceTarget(basePace: speedPace, relative: raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
-                            ? (interval.duration <= 120 ? 0.985 : 1.0) : (interval.duration <= 120 ? 0.985 : 1.0) + 0.025 * progressionFactor)
+                            ? (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) : (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) + 0.025 * progressionFactor)
                     } else {
                         // An hour's effort at the fitness of the week.
                         newTarget = .paceTarget(basePace: speedPace, relative: 1.08)
@@ -1226,14 +1226,17 @@ public struct PaceZoneConverter {
         let minutes = Double(events[peak].workout.duration) / 60
         var factor = table.0[level] / distance
         if !table.1 { factor = min(1, factor) }
-        factor = min(max(0.8, min(1.2, factor)), max(1, Double(table.2[level]) / minutes))
+        factor = min(max(0.95, min(1.05, factor)), max(1, Double(table.2[level]) / minutes))
         guard let first = events.map(\.date).min() else { return events }
         let span = max(1, events[peak].date.timeIntervalSince(first))
         var out = events
         for i in long {
             let w = out[i].workout
             let share = min(1, max(0, out[i].date.timeIntervalSince(first) / span))
-            let target = (Double(w.duration) * (1 + (factor - 1) * share) / 300).rounded() * 300
+            let minutes = Double(w.duration) * (1 + (factor - 1) * share)
+            // To the minute in a short plan, where five would be a jump.
+            let unit: Double = minutes < 4500 ? 60 : 300
+            let target = (minutes / unit).rounded() * unit
             out[i].workout = openingChanged(w, by: target - Double(w.duration))
         }
         return out
