@@ -344,7 +344,8 @@ public struct PaceZoneConverter {
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
                         // Half as much quicker through the plan as the fitness it aims for.
-                        newTarget = .paceTarget(basePace: speedPace, relative: (interval.duration <= 120 ? 0.98 : 1.0) + 0.015 * progressionFactor)
+                        newTarget = .paceTarget(basePace: speedPace, relative: raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
+                            ? (interval.duration <= 120 ? 0.985 : 1.0) : (interval.duration <= 120 ? 0.98 : 1.0) + 0.015 * progressionFactor)
                     } else {
                         // An hour's effort at the fitness of the week.
                         newTarget = .paceTarget(basePace: speedPace, relative: 1.08)

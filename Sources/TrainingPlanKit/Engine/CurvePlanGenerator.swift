@@ -494,8 +494,10 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         }
     }
 
-    private var warm: Double { [10, 12, 15, 15][level] * 60 }
-    private var cool: Double { [8, 10, 10, 10][level] * 60 }
+    /// A 5K plan's weeks are small: its sessions warm up less, to leave the long run its minutes.
+    private var small: Bool { rows != nil && config.distance > 0 && config.distance < 7500 }
+    private var warm: Double { (small ? [8, 10, 15, 15] : [10, 12, 15, 15])[level] * 60 }
+    private var cool: Double { (small ? [5, 7, 10, 10] : [8, 10, 10, 10])[level] * 60 }
 
     private func hills(_ rung: (Int, Double)) -> Workout {
         let (n, work) = rung
@@ -689,7 +691,8 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         if roundUp {
             // The warm-up takes the odd minutes, so the run is a round five.
             let total = steps.reduce(0) { $0 + $1.seconds }
-            steps[0].seconds += (total / 300).rounded(.up) * 300 - total
+            let unit: Double = small && level < 2 ? 60 : 300
+            steps[0].seconds += (total / unit).rounded(.up) * unit - total
         }
         let loadPerMinute: [Int: Double] = [0: 40, 1: 40, 2: 72, 3: 190, 4: 250, 5: 600]
         var load = 0.0, work = 0.0, rest = 0.0
