@@ -346,10 +346,11 @@ public struct PaceZoneConverter {
                         // Barely quicker through the plan: today's fitness, not the one it aims for.
                         roundToFive = false
                         newTarget = .paceTarget(basePace: speedPace, relative: raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
-                            ? (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) : (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) + 0.025 * progressionFactor)
+                            ? (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) - 0.02 * progressionFactor : (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) + 0.025 * progressionFactor)
                     } else {
-                        // An hour's effort at the fitness of the week.
-                        newTarget = .paceTarget(basePace: speedPace, relative: 1.08)
+                        // An hour's effort, a little quicker as the weeks go.
+                        roundToFive = false
+                        newTarget = .paceTarget(basePace: speedPace, relative: 1.075 - 0.015 * progressionFactor)
                     }
                     break
                 }
