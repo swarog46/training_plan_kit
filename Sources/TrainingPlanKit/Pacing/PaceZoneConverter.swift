@@ -343,21 +343,11 @@ public struct PaceZoneConverter {
                         roundToFive = false
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
-                        // Never slower than the race itself, or the reps add nothing to its sessions.
-                        var relative = interval.duration <= 120 ? 0.97 : 1.0
-                        if let meters = raceDistanceMeters, meters > 0 {
-                            let quicker = meters < 7500 ? (interval.duration <= 120 ? 0.97 : 0.99) : meters < 12500 ? 0.97 : 0.96
-                            relative = max(0.92, min(relative, quicker * Double(plannedRacePace) / Double(speedPace)))
-                        }
-                        newTarget = .paceTarget(basePace: speedPace, relative: relative)
+                        // Half as much quicker through the plan as the fitness it aims for.
+                        newTarget = .paceTarget(basePace: speedPace, relative: (interval.duration <= 120 ? 0.98 : 1.0) + 0.015 * progressionFactor)
                     } else {
-                        // An hour's effort, a little quicker as the plan goes; from the half up never
-                        // slower than the race.
-                        var relative = 1.085 - 0.02 * progressionFactor
-                        if let meters = raceDistanceMeters, meters >= 18000 {
-                            relative = max(1.02, min(relative, (meters < 25000 ? 0.995 : 0.97) * Double(plannedRacePace) / Double(speedPace)))
-                        }
-                        newTarget = .paceTarget(basePace: speedPace, relative: relative)
+                        // An hour's effort at the fitness of the week.
+                        newTarget = .paceTarget(basePace: speedPace, relative: 1.08)
                     }
                     break
                 }
@@ -1000,7 +990,7 @@ public struct PaceZoneConverter {
             // Curve plans keep easy running at today's easy pace; hard sessions follow the fitness.
             let curve = isCurve(event.workout)
             let easyPaceNow = curve ? conversationalPace : conversationalPace.map { lerp($0, conversationalPaceEnd) }
-            let speedPaceNow = speedPace.map { curve ? ($0 + lerp($0, speedPaceEnd)) / 2 : lerp($0, speedPaceEnd) }
+            let speedPaceNow = speedPace.map { lerp($0, speedPaceEnd) }
 
             // Convert this event's workout with its specific progression
             let convertedWorkout = convertHRWorkoutToPace(
