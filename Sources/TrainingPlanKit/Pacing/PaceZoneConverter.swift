@@ -343,9 +343,21 @@ public struct PaceZoneConverter {
                         roundToFive = false
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
-                        newTarget = .paceTarget(basePace: speedPace, relative: interval.duration <= 120 ? 0.97 : 1.01)
+                        // Never slower than the race itself, or the reps add nothing to its sessions.
+                        var relative = interval.duration <= 120 ? 0.97 : 1.0
+                        if let meters = raceDistanceMeters, meters > 0 {
+                            let quicker = meters < 7500 ? (interval.duration <= 120 ? 0.97 : 0.99) : meters < 12500 ? 0.97 : 0.96
+                            relative = max(0.92, min(relative, quicker * Double(plannedRacePace) / Double(speedPace)))
+                        }
+                        newTarget = .paceTarget(basePace: speedPace, relative: relative)
                     } else {
-                        newTarget = .paceTarget(basePace: speedPace, relative: 1.07)
+                        // An hour's effort, a little quicker as the plan goes; from the half up never
+                        // slower than the race.
+                        var relative = 1.085 - 0.02 * progressionFactor
+                        if let meters = raceDistanceMeters, meters >= 18000 {
+                            relative = max(1.02, min(relative, (meters < 25000 ? 0.995 : 0.97) * Double(plannedRacePace) / Double(speedPace)))
+                        }
+                        newTarget = .paceTarget(basePace: speedPace, relative: relative)
                     }
                     break
                 }

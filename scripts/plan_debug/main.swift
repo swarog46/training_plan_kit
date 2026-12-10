@@ -1101,7 +1101,7 @@ if mode == "pacejson" {
     var out: [[String: Any]] = []
     for item in (ProcessInfo.processInfo.environment["CASES"] ?? "").split(separator: ",") {
         let p = item.split(separator: ":").map(String.init)
-        let level: RunnerLevel = p[0] == "beg" ? .beginner : p[0] == "int" ? .intermediate : .advanced
+        let level: RunnerLevel = p[0] == "beg" ? .beginner : p[0] == "int" ? .intermediate : p[0] == "cmp" ? .competitive : .advanced
         let meters = Int(p[1])!, weeks = Int(p[2])!, now = VDOT(value: Double(p[3])!)
         var c = PlanConfiguration.raceConfig(level: level, distanceMeters: meters)
         c.planner = planner

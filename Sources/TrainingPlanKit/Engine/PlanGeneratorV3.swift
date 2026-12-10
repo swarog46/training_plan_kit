@@ -521,11 +521,14 @@ class PlanGeneratorV3 {
 
     /// Routes a config to its per-type generator. The single dispatch point.
     static func make(config: PlanConfiguration, totalWeeks: Int, allWorkouts: [Workout], adaptive: Bool) -> PlanGeneratorV3 {
-        if config.fixedProtocol != nil {
+        if config.writtenProtocol != nil {
             return ProtocolPlanGenerator(config: config, totalWeeks: totalWeeks, allWorkouts: allWorkouts, adaptive: adaptive)
         }
         // Maintenance (distance 0) is cross-level; otherwise dispatch by level.
         // VO2 plans are a level's 5K block + flag, so they ride the level generator.
+        if config.planner == .curve, PlanRow.cycle(config) != nil {
+            return CurvePlanGenerator(config: config, totalWeeks: totalWeeks, allWorkouts: allWorkouts, adaptive: adaptive)
+        }
         if config.distance == 0 {
             if config.isShortRuns {
                 return ShortRunsPlanGenerator(config: config, totalWeeks: totalWeeks, allWorkouts: allWorkouts, adaptive: adaptive)
@@ -1336,13 +1339,13 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
         var remainingWorkouts = weekWorkouts
 
         // A fixed protocol is written in day order: no hard/easy shuffling.
-        if config.fixedProtocol != nil {
+        if config.writtenProtocol != nil {
             assignedWorkouts = FixedProtocol.days(for: weekWorkouts.map(\.workout), on: trainingDays, longDay: config.longestWorkoutDay)
             remainingDays = []
             remainingWorkouts = []
         }
 
-        if config.planner == .curve, config.distance > 0 {
+        if config.planner == .curve, config.writtenProtocol == nil, config.distance > 0 || PlanRow.cycle(config) != nil {
             assignedWorkouts = curveDays(weekWorkouts, config: config, raceWeek: weekIndex == totalWeeks - 1 ? normalizedRaceDate : nil)
             remainingDays = []
             remainingWorkouts = []

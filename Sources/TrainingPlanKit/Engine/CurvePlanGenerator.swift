@@ -202,7 +202,9 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     private var budget: Int?
 
     /// The weeks written out for this level and distance, where there are some.
-    private lazy var rows: [PlanRow]? = PlanRow.plan(config, weeks: shownWeeks)
+    private lazy var rows: [PlanRow]? = cycle ?? PlanRow.plan(config, weeks: shownWeeks)
+    /// A plan without a race: its weeks, gone round as long as it runs.
+    private lazy var cycle: [PlanRow]? = PlanRow.cycle(config).map { rows in (0..<max(1, actualWeeksToGenerate)).map { rows[$0 % rows.count] } }
 
     override var ownRecoveryWeeks: Set<Int>? {
         let weeks = rows.map { rows in Set(rows.indices.filter { rows[$0].recovery }) } ?? PlanCurve.recoveryWeeks(shownBuild)
@@ -211,7 +213,9 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
 
     override func buildWeek(week generated: Int) {
         let week = max(0, generated - weeksToTrim)   // dropped weeks are never shown
-        if generated == actualWeeksToGenerate - 1 {
+        if let cycle {
+            workoutsByWeek[generated] = distinct(written(cycle[min(generated, cycle.count - 1)], progress: 1))
+        } else if generated == actualWeeksToGenerate - 1 {
             workoutsByWeek[generated] = distinct(raceWeek())
         } else if let rows, week < rows.count {
             workoutsByWeek[generated] = distinct(written(rows[week], progress: Double(week) / Double(max(1, rows.count))))
@@ -332,7 +336,8 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     }
 
     private func plainLong(_ minutes: Int) -> Workout {
-        make(.steadyLong, .longRun, "Long Run", [Step(seconds: Double(minutes * 60), pace: .easy)], roundUp: false)
+        config.isShortRuns ? easy(minutes)
+            : make(.steadyLong, .longRun, "Long Run", [Step(seconds: Double(minutes * 60), pace: .easy)], roundUp: false)
     }
 
     /// A long run with race-pace blocks near its end.

@@ -16,6 +16,8 @@ public enum ProtocolSession: Equatable {
     case runWalk(reps: Int, run: Int, walk: Int)
     /// A continuous run.
     case run(minutes: Int)
+    /// Runs of different lengths, seconds run and walk in turn.
+    case mixed([Int])
 
     static let walkBefore = 300.0, walkAfter = 300.0
 
@@ -23,6 +25,7 @@ public enum ProtocolSession: Equatable {
         switch self {
         case .runWalk(let reps, let run, _): return "Run/Walk (\(reps) x \(run % 60 == 0 ? "\(run / 60)min" : "\(run)s"))"
         case .run(let minutes): return "Run \(minutes) min"
+        case .mixed(let parts): return "Run/Walk (\(Int(runSeconds) / 60)min in \((parts.count + 1) / 2))"
         }
     }
 
@@ -31,6 +34,7 @@ public enum ProtocolSession: Equatable {
         switch self {
         case .runWalk(let reps, let run, _): return Double(reps * run)
         case .run(let minutes): return Double(minutes * 60)
+        case .mixed(let parts): return Double(stride(from: 0, to: parts.count, by: 2).reduce(0) { $0 + parts[$1] })
         }
     }
 
@@ -44,6 +48,8 @@ public enum ProtocolSession: Equatable {
             }
         case .run(let minutes):
             parts.append(.run(Double(minutes * 60)))
+        case .mixed(let seconds):
+            for (n, length) in seconds.enumerated() { parts.append(n % 2 == 0 ? .run(Double(length)) : .walk(.rest, Double(length))) }
         }
         parts.append(.walk(.cooldown, Self.walkAfter))
 
@@ -146,21 +152,63 @@ public struct FixedProtocol: Equatable {
     }
 
     /// A week that repeats one session on each of three days.
-    private static func week(_ session: ProtocolSession) -> [ProtocolSession] { [session, session, session] }
+    fileprivate static func week(_ session: ProtocolSession) -> [ProtocolSession] { [session, session, session] }
 }
 
 /// Runs a FixedProtocol: a shorter plan starts deeper into it, a longer one repeats its last
 /// full week (the same rule as Couch to 5K).
 final class ProtocolPlanGenerator: PlanGeneratorV3 {
     override func buildWeek(week: Int) {
-        guard let plan = config.fixedProtocol else { return }
+        guard let plan = config.writtenProtocol else { return }
         let offset = max(0, plan.weeks.count - actualWeeksToGenerate)
         let index = min(week + offset, plan.weeks.count - 1)
         workoutsByWeek[week] = plan.workouts(week: index).prefix(config.trainingDays.count).map { ("protocol", $0) }
     }
 }
 
+extension FixedProtocol {
+    /// The 1.16 versions, for new plans: the same length, smaller steps.
+    static let couchTo5K116 = FixedProtocol(key: "couch_to_5k_116", idBase: 73_000, weeks: [
+        week(.runWalk(reps: 8, run: 60, walk: 90)),
+        [.runWalk(reps: 6, run: 90, walk: 120), .runWalk(reps: 6, run: 90, walk: 120), .runWalk(reps: 7, run: 90, walk: 120)],
+        [.mixed([90, 90, 180, 180, 90, 90, 180]), .mixed([90, 90, 180, 180, 90, 90, 180]), .runWalk(reps: 4, run: 180, walk: 120)],
+        [.runWalk(reps: 4, run: 180, walk: 90), .mixed([180, 90, 240, 150, 180, 90, 240]), .mixed([180, 90, 300, 150, 180, 90, 300])],
+        [.runWalk(reps: 3, run: 300, walk: 180), .runWalk(reps: 3, run: 360, walk: 150), .runWalk(reps: 2, run: 480, walk: 180)],
+        [.runWalk(reps: 2, run: 600, walk: 180), .runWalk(reps: 2, run: 720, walk: 120), .run(minutes: 15)],
+        [.run(minutes: 18), .run(minutes: 20), .run(minutes: 22)],
+        [.run(minutes: 22), .run(minutes: 25), .run(minutes: 25)],
+        [.run(minutes: 25), .run(minutes: 28), .run(minutes: 30)],
+    ])
+
+    static let walkToRun116 = FixedProtocol(key: "walk_to_run_116", idBase: 74_000, weeks: [
+        week(.runWalk(reps: 6, run: 30, walk: 150)),
+        week(.runWalk(reps: 8, run: 30, walk: 120)),
+        week(.runWalk(reps: 10, run: 30, walk: 90)),
+        week(.runWalk(reps: 8, run: 45, walk: 120)),
+        week(.runWalk(reps: 7, run: 60, walk: 120)),
+        week(.runWalk(reps: 8, run: 60, walk: 90)),
+    ])
+
+    static let returnToRunning116 = FixedProtocol(key: "return_to_running_116", idBase: 75_000, weeks: [
+        [.runWalk(reps: 5, run: 120, walk: 60), .runWalk(reps: 6, run: 120, walk: 60), .runWalk(reps: 5, run: 180, walk: 60)],
+        [.runWalk(reps: 4, run: 240, walk: 60), .runWalk(reps: 3, run: 360, walk: 60), .runWalk(reps: 2, run: 540, walk: 60)],
+        [.run(minutes: 15), .run(minutes: 20), .run(minutes: 24)],
+        [.run(minutes: 24), .run(minutes: 26), .run(minutes: 30)],
+    ])
+}
+
 extension PlanConfiguration {
+    /// The protocol this plan follows: the 1.16 version with the new planner, else its own.
+    var writtenProtocol: FixedProtocol? {
+        guard planner == .curve else { return fixedProtocol }
+        if isCouchTo5K { return .couchTo5K116 }
+        switch fixedProtocol?.key {
+        case "walk_to_run": return .walkToRun116
+        case "return_to_running": return .returnToRunning116
+        default: return fixedProtocol
+        }
+    }
+
     public static var walkToRun: PlanConfiguration { fixed(.walkToRun, distance: 0) }
     public static var fiveToTenK: PlanConfiguration { fixed(.fiveToTenK, distance: 10000) }
     public static var returnToRunning: PlanConfiguration { fixed(.returnToRunning, distance: 0) }

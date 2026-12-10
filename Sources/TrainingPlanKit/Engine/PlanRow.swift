@@ -37,6 +37,15 @@ struct PlanRow {
         return rows
     }
 
+    /// The weeks of a plan without a race: VO2 max, maintenance, Short Runs.
+    static func cycle(_ config: PlanConfiguration) -> [PlanRow]? {
+        if config.isVO2Max { return cycles["\(config.runnerLevel.rawValue) vo2"] }
+        guard config.distance == 0, config.fixedProtocol == nil else { return nil }
+        return cycles["\(config.runnerLevel.rawValue) \(config.isShortRuns ? "short" : "maintenance")"]
+    }
+
+    private static let cycles = cycleTables.mapValues { $0.split(separator: ";").compactMap { row(String($0)) } }
+
     static func minutes(_ row: PlanRow, _ config: PlanConfiguration) -> Int {
         let usual = Double(PlanCurve.usualDays(config))
         return PlanCurve.round5(Double(row.minutes) * (0.4 + 0.6 * Double(config.trainingDays.count) / usual))
