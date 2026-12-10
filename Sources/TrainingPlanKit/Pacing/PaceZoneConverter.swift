@@ -343,9 +343,10 @@ public struct PaceZoneConverter {
                         roundToFive = false
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
-                        // Half as much quicker through the plan as the fitness it aims for.
+                        // Barely quicker through the plan: today's fitness, not the one it aims for.
+                        roundToFive = false
                         newTarget = .paceTarget(basePace: speedPace, relative: raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
-                            ? (interval.duration <= 120 ? 0.985 : 1.0) : (interval.duration <= 120 ? 0.98 : 1.0) + 0.015 * progressionFactor)
+                            ? (interval.duration <= 120 ? 0.985 : 1.0) : (interval.duration <= 120 ? 0.985 : 1.0) + 0.025 * progressionFactor)
                     } else {
                         // An hour's effort at the fitness of the week.
                         newTarget = .paceTarget(basePace: speedPace, relative: 1.08)
@@ -398,7 +399,9 @@ public struct PaceZoneConverter {
                 // pace / rehearsal MP blocks) at the PLANNED race-day pace, exact.
                 if zone == 3 {
                     roundToFive = false
-                    newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
+                    // A long race's pace starts between today's and the planned one, and meets it by the end.
+                    let early = curve && (raceDistanceMeters ?? 0) >= 25000 ? Double(max(0, racePace - plannedRacePace)) / 2 : 0
+                    newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0 + (early > 0 ? (early.rounded() + 0.5) / Double(plannedRacePace) : 0))
                     break
                 }
                 // Easy/recovery only — Z4/Z5 without a speed anchor run FASTER than
@@ -423,8 +426,8 @@ public struct PaceZoneConverter {
                    subtype == .long || subtype == .mediumLong || subtype == .steadyLong {
                     relative *= 0.95
                 }
-                // A curve plan's easy days are a touch slower than its long runs.
-                if curve, zone == 2, subtype == .easy || subtype == .strides { relative *= 1.025 }
+                // A curve plan runs easy a touch slower, its easy days slowest.
+                if curve, zone == 2 { relative *= subtype == .easy || subtype == .strides ? 1.04 : 1.02 }
                 newTarget = .paceTarget(basePace: racePace, relative: relative)
             }
         case .noRange:

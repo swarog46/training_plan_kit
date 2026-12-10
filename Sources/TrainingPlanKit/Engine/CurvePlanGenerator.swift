@@ -342,7 +342,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
 
     /// A long run with race-pace blocks near its end.
     private func raceLong(_ length: Int, _ n: Int, _ minutes: Double) -> Workout {
-        let float: Double = config.isMarathonClass && minutes >= 10 ? 5 : minutes >= 8 ? 3 : 2
+        let float: Double = config.isMarathonClass && minutes >= 10 ? (rows != nil ? 3 : 5) : minutes >= 8 ? 3 : 2
         let lead = Double(length - 10) - Double(n) * minutes - Double(n - 1) * float
         guard lead >= 10 else { return plainLong(length) }
         var steps = [Step(seconds: lead * 60, pace: .easy)]
@@ -501,7 +501,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
 
     private func hills(_ rung: (Int, Double)) -> Workout {
         let (n, work) = rung
-        return make(.hillRepeats, .intervalRun, "Hill Repeats (\(n) x \(Int(work))s)", reps(n, work, .hill, jog: work > 60 ? 120 : 90))
+        return make(.hillRepeats, .intervalRun, "Hill Repeats (\(n) x \(Int(work))s)", reps(n, work, .hill, jog: rows != nil || work > 60 ? 120 : 90))
     }
 
     private func tempo(_ rung: (Int, Double)) -> Workout {
@@ -512,7 +512,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     /// Reps at 5K effort.
     private func intervals(_ rung: (Int, Double)) -> Workout {
         let (n, minutes) = rung
-        return make(.intervals, .intervalRun, "Intervals (\(n) x \(Int(minutes))min)", reps(n, minutes * 60, .fiveK, jog: minutes > 2 ? 120 : 90))
+        return make(.intervals, .intervalRun, "Intervals (\(n) x \(Int(minutes))min)", reps(n, minutes * 60, .fiveK, jog: rows != nil && minutes >= 4 ? 150 : rows != nil || minutes > 2 ? 120 : 90))
     }
 
     private func progression(progress: Double) -> Workout {
@@ -528,7 +528,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     /// The race's own pace: reps up to the 10K, blocks from the 15K up.
     private func racePace(_ rung: (Int, Double)) -> Workout {
         let (n, minutes) = rung
-        let blocks = reps(n, minutes * 60, .goal, jog: minutes >= 10 ? 180 : 120)
+        let blocks = reps(n, minutes * 60, .goal, jog: minutes >= (rows != nil ? small ? 4 : 8 : 10) ? 180 : 120)
         if config.isMarathonClass {
             let title = n == 1 ? "Marathon Pace (\(Int(minutes))min)" : "Marathon Pace (\(n) x \(Int(minutes))min)"
             return isSubtypeEligible(.marathonPace) ? make(.marathonPace, .thresholdRun, title, blocks)
@@ -691,7 +691,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         if roundUp {
             // The warm-up takes the odd minutes, so the run is a round five.
             let total = steps.reduce(0) { $0 + $1.seconds }
-            let unit: Double = small && level < 2 ? 60 : 300
+            let unit: Double = rows != nil ? 60 : 300
             steps[0].seconds += (total / unit).rounded(.up) * unit - total
         }
         let loadPerMinute: [Int: Double] = [0: 40, 1: 40, 2: 72, 3: 190, 4: 250, 5: 600]
