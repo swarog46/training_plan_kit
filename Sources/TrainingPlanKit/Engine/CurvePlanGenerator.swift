@@ -130,9 +130,9 @@ struct PlanCurve {
             rows = [Range(week: (108, 130), long: (46, 55)),
                     Range(week: (156, 195), long: (60, 80)),
                     Range(week: (220, 275), long: (85, 105)),
-                    Range(week: (210, 285), long: (85, 120)),
+                    Range(week: (210, 285), long: (85, 118)),
                     Range(week: (235, 330), long: (85, 150)),
-                    Range(week: (240, 345), long: (90, 180)),
+                    Range(week: (240, 345), long: (90, 175)),
                     Range(week: (240, 385), long: (85, 210))]
         case .advanced:
             rows = [Range(week: (210, 240), long: (70, 80)),
@@ -284,7 +284,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     private func plan(done: Int, left: Int) -> Plan {
         let total = done + left + 1
         let short = config.distance < 7500, middle = !short && !config.isLongRaceClass
-        let specific = level == 1 && short ? left < (total >= 6 ? (total + 1) / 2 : total / 2)
+        let specific = level == 1 && short ? left < max(1, total - 2)
             : Double(left) < (Double(total) * (short ? 0.55 : 0.65)).rounded(.up)
         let even = left % 2 == 0
         switch level {
@@ -294,7 +294,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
                 if left < (total >= 5 ? 2 : 1) { return Plan(kinds: [.racePace]) }
                 return Plan(kinds: [Double(done) < Double(total) * 0.4 ? .strides : .tempo])
             }
-            if done < 2 && left > 0 { return Plan(kinds: [.strides]) }
+            if done < (middle && total >= 6 ? 3 : 2) && left > 0 { return Plan(kinds: [.strides]) }
             if left == 0 { return Plan(kinds: [config.isMarathonClass ? .strides : .racePace]) }
             let raceLongs = middle ? (total >= 6 ? [1] : []) : config.isMarathonClass ? [2, 4, 6] : [1, 4]
             if raceLongs.contains(left), done >= total / 2 { return Plan(kinds: [.strides], raceLong: true) }
@@ -306,16 +306,14 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
                 if config.isLongRaceClass, done % 4 == 2 { return Plan(kinds: [.intervals]) }
                 return Plan(kinds: [done % 2 == 0 ? .hills : .tempo])
             }
-            if short { return Plan(kinds: [left % 3 == 1 && total >= 5 ? .tempo : .racePace]) }
+            if short { return Plan(kinds: [left % 3 == 1 && total >= 6 ? .tempo : .racePace]) }
             if middle {
-                // Every third week carries race pace in the long run as well as 5K-effort reps.
-                if left % 3 == 1 { return Plan(kinds: [.intervals], raceLong: true) }
-                return Plan(kinds: left % 3 == 0 ? [.racePace] : [.tempo, .intervals])
+                if left % 3 == 1 { return Plan(kinds: [.tempo], raceLong: true) }
+                return Plan(kinds: left % 3 == 0 ? [.racePace] : [.intervals])
             }
             if even { return Plan(kinds: [.tempo], raceLong: true) }
             if config.isMarathonClass || days < 4 { return Plan(kinds: [left % 4 == 1 ? .racePace : .intervals]) }
-            // Around the longest run of a half, one hard session is enough.
-            return Plan(kinds: config.distance >= 20000 && left % 4 == 1 ? [.racePace] : [.racePace, .intervals])
+            return Plan(kinds: [.racePace, .intervals])
         default:
             if !specific { return Plan(kinds: [(config.isMarathonClass ? done % 3 == 2 : done % 2 == 1) ? .intervals : .hills, .tempo]) }
             if short { return Plan(kinds: [left % 4 == 3 ? .hills : .racePace, .tempo]) }
@@ -347,7 +345,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         let weeks = upWeeks.filter { schedule[$0].map(uses) ?? false }
         guard let index = weeks.firstIndex(of: week) else { return range.lowerBound }
         guard weeks.count > 1 else { return min(range.lowerBound + (level == 0 ? 0 : 1), range.upperBound) }
-        let top = min(range.upperBound, range.lowerBound + (level == 0 ? 1 : 3) * (weeks.count - 1))
+        let top = min(range.upperBound, range.lowerBound + (level == 0 ? 1 : 2) * (weeks.count - 1) + (level == 0 ? 0 : 1))
         let share = Double(index) / Double(weeks.count - 1)
         return range.lowerBound + Int((Double(top - range.lowerBound) * share).rounded())
     }
@@ -363,18 +361,18 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
                                         [(8, 60), (10, 60), (8, 75), (8, 90)], [(10, 60), (8, 75), (8, 90), (10, 90)]][level]))
         case .tempo:
             if easing {
-                let minutes = [12, 18, 20, 25][level] - (config.distance < 7500 ? 3 : 0)
+                let minutes = [12, 20, 20, 25][level] - (config.distance < 7500 ? 3 : 0)
                 return make(.threshold, .thresholdRun, "Threshold Run (\(minutes)min)", reps(1, Double(minutes) * 60, .threshold, jog: 0))
             }
             let ladders: [[(Int, Double)]] = [[(3, 4), (3, 5), (3, 6), (2, 10), (3, 7)],
-                                              [(3, 6), (3, 7), (3, 8), (2, 13), (3, 9), (3, 10), (4, 8), (2, 17), (3, 12)],
+                                              [(3, 6), (3, 7), (3, 8), (2, 13), (3, 9), (3, 10), (4, 8), (2, 17), (3, 12), (2, 19)],
                                               [(3, 6), (3, 7), (3, 8), (3, 9), (3, 10), (4, 8), (2, 17), (3, 12)],
                                               [(3, 8), (4, 7), (3, 10), (4, 8), (2, 17), (3, 12), (4, 9), (2, 20), (5, 8)]]
             var ladder = ladders[level]
             // Shorter races need less of it.
-            if !config.isLongRaceClass { ladder = Array(ladder.prefix(level == 0 ? 3 : level == 1 ? 6 : 5)) }
+            if !config.isLongRaceClass { ladder = Array(ladder.prefix(level == 0 ? 3 : level == 1 ? (config.distance < 7500 ? 4 : 6) : 5)) }
             // Marathon weeks with race pace in the long run keep it moderate.
-            if config.isMarathonClass, level > 0 { ladder = Array(ladder.prefix(level == 1 ? 8 : 9).dropFirst(2)) }
+            if config.isMarathonClass, level > 0 { ladder = Array(ladder.prefix(level == 1 ? 10 : 9).dropFirst(level == 1 ? 1 : 2)) }
             if level == 1, config.distance < 25000, config.isLongRaceClass { ladder = Array(ladder.prefix(8)) }
             return tempo(pick(ladder))
         case .intervals:
@@ -385,7 +383,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
             return intervals(pick(config.distance >= 7500 && (config.isLongRaceClass || level >= 2) && level > 0 ? Array(ladders[level].dropLast()) : ladders[level]))
         case .racePace:
             if config.isMarathonClass {
-                let ladder: [Double] = [[20, 25, 30, 35], [20, 25, 30, 35, 40], [25, 30, 35, 40], [30, 35, 40, 45]][level]
+                let ladder: [Double] = [[20, 25, 30, 35], [20, 25, 30, 40, 45], [25, 30, 35, 40], [30, 35, 40, 45]][level]
                 return racePace(easing ? (1, level == 0 ? 15 : 20) : (1, pick(ladder)))
             }
             let ladder: [(Int, Double)]
@@ -394,13 +392,13 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
                           [(3, 8), (3, 10), (2, 16), (3, 12), (2, 20)], [(3, 10), (3, 12), (2, 20), (3, 14)]][level]
                 if easing { return racePace(!startsTaper(week) ? (3, level == 0 ? 4 : 5) : [(2, 8), (2, 12), (3, 10), (3, 10)][level]) }
             } else if config.distance >= 7500 {
-                ladder = [[(2, 8), (4, 5)], [(5, 4), (4, 6), (5, 5), (4, 7)],
-                          [(5, 4), (5, 5), (4, 7), (3, 9)], [(5, 5), (4, 7), (3, 10), (4, 8)]][level]
-                if easing { return racePace([(2, 6), (4, 4), (4, 4), (4, 4)][level]) }
+                ladder = [[(2, 8), (4, 5)], [(5, 4), (4, 6), (4, 7), (3, 10)],
+                          [(5, 4), (5, 5), (4, 7), (3, 10)], [(5, 5), (4, 7), (3, 10), (4, 8)]][level]
+                if easing { return racePace(!startsTaper(week) ? (3, 4) : [(2, 6), (4, 5), (5, 4), (5, 4)][level]) }
             } else {
                 ladder = [[(5, 2), (3, 4), (4, 4)], [(6, 2), (5, 3), (4, 4), (6, 3)],
                           [(8, 2), (5, 3), (6, 3), (5, 4)], [(6, 3), (7, 3), (5, 4), (6, 4)]][level]
-                if easing { return racePace([(3, 3), (4, 3), (5, 3), (5, 3)][level]) }
+                if easing { return racePace([(3, 3), (5, 3), (5, 3), (5, 3)][level]) }
             }
             return racePace(pick(ladder))
         }
@@ -489,7 +487,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
         if config.distance < 7500 {
             return nil
         } else if config.isMarathonClass {
-            ladder = [[(1, 20), (1, 25), (2, 15)], [(1, 25), (2, 15), (2, 20), (2, 25), (3, 20), (1, 60)],
+            ladder = [[(1, 20), (1, 25), (2, 15)], [(1, 25), (2, 15), (2, 20), (2, 25), (3, 20), (1, 65)],
                       [(1, 30), (2, 20), (2, 25), (3, 20), (3, 25), (1, 75)], [(1, 30), (2, 20), (1, 50), (3, 20), (3, 25), (1, 75)]][level]
             (subtype, name) = (.raceRehearsalM, "MP")
             length = PlanCurve.round5(Double(length) * (level == 0 ? 0.95 : 0.91))
