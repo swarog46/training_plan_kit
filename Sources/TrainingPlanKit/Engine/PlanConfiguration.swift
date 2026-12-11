@@ -117,6 +117,9 @@ public struct PlanConfiguration {
     /// (intensity kept, density down) and deeper recovery weeks. Set through `with(_:)`.
     public var extendedRecovery = false
 
+    /// A 1.16 plan at its gentler setting (PlanEase). Set through `with(_:)`.
+    public var isGentler = false
+
     /// Most quality sessions a week (hard sessions, quality long runs, progression runs);
     /// the extra ones become easy. nil = the plan's own cap (`qualityCap`).
     public var maxQualitySessions: Int? = nil
@@ -370,8 +373,13 @@ public extension PlanConfiguration {
     /// None with extended recovery, which already holds a week to one quality session.
     var intensities: [PlanIntensity] {
         let isRacePlan = distance > 0 && !isCouchTo5K && !isVO2Max && fixedProtocol == nil
+        // Every 1.16 plan can be made gentler; intermediate and advanced race plans harder too.
+        if planner == .curve {
+            let canGoHarder = isRacePlan && !extendedRecovery && (runnerLevel == .intermediate || runnerLevel == .advanced)
+            return canGoHarder ? PlanIntensity.allCases : [.gentler, .standard]
+        }
         guard isRacePlan, !extendedRecovery, runnerLevel == .intermediate || runnerLevel == .advanced else { return [] }
-        return defaultQualityCap == nil && planner == .classic ? [.gentler, .standard] : PlanIntensity.allCases
+        return defaultQualityCap == nil ? [.gentler, .standard] : PlanIntensity.allCases
     }
 
     /// The plan with the runner's choices; one the plan doesn't offer changes nothing.
@@ -386,8 +394,8 @@ public extension PlanConfiguration {
         var config = self
         guard intensities.contains(intensity) else { return config }
         switch intensity {
-        case .gentler: config.maxQualitySessions = 1
-        case .standard: config.maxQualitySessions = nil
+        case .gentler: if planner == .curve { config.isGentler = true } else { config.maxQualitySessions = 1 }
+        case .standard: config.maxQualitySessions = nil; config.isGentler = false
         case .harder: config.maxQualitySessions = .max
         }
         return config

@@ -386,7 +386,8 @@ public enum PlanRecalculator {
         case 42195: return v.marathonPaceSecondsPerKm
         case 21097: return v.halfMarathonPaceSecondsPerKm
         case 10000: return v.tenKPaceSecondsPerKm
-        default:    return v.fiveKPaceSecondsPerKm
+        case 5000:  return v.fiveKPaceSecondsPerKm
+        default:    return (distance > 5000 ? SeasonPlanBuilder.racePace(distanceMeters: distance, vdot: v) : nil) ?? v.fiveKPaceSecondsPerKm
         }
     }
 
