@@ -35,15 +35,35 @@ struct PlanRow {
         if let rows = plans[weeks] { return rows }
         if weeks < shortest, let rows = plans[shortest] { return shortened(rows, to: weeks - 1) }
         if let next = plans.keys.filter({ $0 > weeks }).min(), var rows = plans[next] {
-            // Between two lengths: the longer plan without its second week.
-            while rows.count > weeks - 1 { rows.remove(at: 1) }
+            // Between two lengths: the longer plan without its second week, or a later one when
+            // that would bring its first recovery week too early.
+            while rows.count > weeks - 1 { rows.remove(at: (rows.firstIndex(where: \.recovery) ?? 9) > 3 ? 1 : spare(rows)) }
             return rows
         }
-        // Longer than any: the opening block repeats.
+        // Longer than any: the opening block repeats, after its first week or two when a whole
+        // one does not fit. A plan never opens with a recovery week.
         guard var rows = plans[longest] else { return nil }
         let block = Array(rows.prefix((rows.firstIndex(where: \.recovery) ?? 3) + 1))
-        while rows.count < weeks - 1 { rows.insert(contentsOf: block.suffix(weeks - 1 - rows.count), at: 0) }
+        while rows.count + block.count <= weeks - 1 { rows.insert(contentsOf: block, at: 0) }
+        let left = weeks - 1 - rows.count
+        if left >= 3 { rows.insert(contentsOf: block.prefix(left - 1) + block.suffix(1), at: 0) } else { rows.insert(contentsOf: block.prefix(left), at: 0) }
         return rows
+    }
+
+    /// The longest stretch without a recovery week, the later of two equal ones. The last two
+    /// weeks do not count.
+    private static func stretch(_ rows: [PlanRow]) -> (start: Int, length: Int) {
+        var best = (start: 0, length: 0), start = 0
+        for (week, row) in rows.enumerated().dropLast(2) {
+            if row.recovery { start = week + 1 } else if week + 1 - start >= best.length { best = (start, week + 1 - start) }
+        }
+        return best
+    }
+
+    /// The week to leave out: the second of that stretch.
+    private static func spare(_ rows: [PlanRow]) -> Int {
+        let stretch = stretch(rows)
+        return min(stretch.start + (stretch.length > 1 ? 1 : 0), rows.count - 1)
     }
 
     /// A plan too short to build in: the same first week and the same end, held to what
@@ -51,8 +71,11 @@ struct PlanRow {
     private static func shortened(_ plan: [PlanRow], to count: Int) -> [PlanRow] {
         guard let first = plan.first else { return [] }
         var rows = plan
-        while rows.count > count, let i = rows.lastIndex(where: \.recovery) { rows.remove(at: i) }
-        while rows.count > max(count, 2) { rows.remove(at: 1) }
+        // Weeks go from the longest stretches, and a recovery week when they are all short.
+        while rows.count > max(count, 2) {
+            if stretch(rows).length <= 2, let i = rows.lastIndex(where: \.recovery) { rows.remove(at: i) }
+            else { rows.remove(at: spare(rows)) }
+        }
         if count == 1 { rows = Array(rows.suffix(1)) }
         return rows.enumerated().map { week, row in
             var row = row
