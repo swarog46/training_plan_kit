@@ -343,26 +343,25 @@ public struct PaceZoneConverter {
                         roundToFive = false
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
-                        // Barely quicker through the plan: today's fitness, not the one it aims for.
+                        // Close to today's fitness: the anchor takes only a third of the gain hoped for.
                         roundToFive = false
-                        // (A Pro's anchor stands still, so there is nothing to hold back.)
-                        newTarget = .paceTarget(basePace: speedPace, relative: isCompetitive || raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
-                            ? (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) + (isCompetitive && interval.duration >= 240 ? 0.01 : 0) : (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0) + 0.025 * progressionFactor)
+                        let short = raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
+                        newTarget = .paceTarget(basePace: speedPace, relative: (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0)
+                            + (isCompetitive && interval.duration >= 240 ? 0.01 : 0) - (short ? 0.012 : 0.008) * progressionFactor)
                     } else {
-                        // An hour's effort, a little quicker as the weeks go.
+                        // An hour's effort; for slow runners that is a good deal easier than 5K pace.
                         roundToFive = false
-                        // A 5K plan's pace anchor already moves to the goal, so its tempos hardly add to it.
-                        let short = !isCompetitive && raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
-                        newTarget = .paceTarget(basePace: speedPace, relative: (isCompetitive && (raceDistanceMeters ?? 0) < 30000 ? 1.055 : 1.075) - (short ? 0.005 : isCompetitive ? 0.01 : 0.015) * progressionFactor)
+                        newTarget = .paceTarget(basePace: speedPace, relative: (isCompetitive ? 1.07 : speedPace > 330 ? 1.09 : 1.08) - 0.012 * progressionFactor)
                     }
                     break
                 }
                 let isTenKWork = subtype == .tenkPace || subtype == .raceRehearsal10K
                 if isTenKWork, raceDistanceMeters == 10000 {
                     // 10K-plan race-pace work is race-pace practice, same rule as
-                    // Z3/MP: the PLANNED race pace, exact.
+                    // Z3/MP: the PLANNED race pace, exact. A curve plan eases into it.
                     roundToFive = false
-                    newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
+                    let early = curve && !isCompetitive ? Double(max(0, racePace - plannedRacePace)) / 2 * max(0, 1 - progressionFactor / 0.7) : 0
+                    newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0 + (early > 0 ? (early.rounded() + 0.5) / Double(plannedRacePace) : 0))
                 } else if isTenKWork {
                     // Half/marathon "10K Pace" quality: planned-fitness 10K
                     // (1.01×planned 5K), flat — dose ramps, pace doesn't.
@@ -404,7 +403,7 @@ public struct PaceZoneConverter {
                 if zone == 3 {
                     roundToFive = false
                     // A long race's pace starts between today's and the planned one, and meets it by the end.
-                    let early = curve && (raceDistanceMeters ?? 0) >= 25000 ? Double(max(0, racePace - plannedRacePace)) / 2 : 0
+                    let early = curve && !isCompetitive && (raceDistanceMeters ?? 0) >= 7500 ? Double(max(0, racePace - plannedRacePace)) / 2 * max(0, 1 - progressionFactor / 0.7) : 0
                     newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0 + (early > 0 ? (early.rounded() + 0.5) / Double(plannedRacePace) : 0))
                     break
                 }
@@ -998,7 +997,11 @@ public struct PaceZoneConverter {
             // Curve plans keep easy running at today's easy pace; hard sessions follow the fitness.
             let curve = isCurve(event.workout)
             let easyPaceNow = curve ? conversationalPace : conversationalPace.map { lerp($0, conversationalPaceEnd) }
-            let speedPaceNow = speedPace.map { lerp($0, speedPaceEnd) }
+            // A curve plan's hard sessions stay near what the runner can do today.
+            let speedPaceNow = speedPace.map { now in
+                let then = lerp(now, speedPaceEnd)
+                return curve ? now + Int((Double(then - now) * 0.35).rounded()) : then
+            }
 
             // Convert this event's workout with its specific progression
             let convertedWorkout = convertHRWorkoutToPace(
