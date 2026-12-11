@@ -1580,10 +1580,10 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
         if chosen.count == hard.count {
             var cost = 0
             for (n, day) in chosen.enumerated() {
-                cost += after(day) == 6 ? 6 : after(day) == 1 ? (longMinutes >= 70 ? 5 : 1) : 0
+                cost += after(day) == 6 ? 6 : after(day) == 1 ? (longMinutes >= 80 ? 5 : 1) : 0
                 for other in chosen.dropFirst(n + 1) { cost += abs(after(day) - after(other)) == 1 ? 8 : 0 }
                 // An easy run between two hard ones.
-                if n > 0, let i = days.firstIndex(of: day), i > 0, days[i - 1] == chosen[n - 1] { cost += 3 }
+                if n > 0, let i = days.firstIndex(of: day), i > 0, days[i - 1] == chosen[n - 1] { cost += 4 }
             }
             if best == nil || cost < best!.cost { best = (cost, chosen) }
             return

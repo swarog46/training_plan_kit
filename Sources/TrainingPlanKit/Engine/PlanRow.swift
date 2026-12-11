@@ -9,7 +9,9 @@
 import Foundation
 
 struct PlanRow {
-    enum Kind: Character { case hills = "H", threshold = "T", intervals = "V", racePace = "R" }
+    /// A fartlek jogs as long as it runs fast. A pyramid is one set, a minute up to `minutes` and
+    /// back down. A combo is threshold reps with four fast minutes to end on.
+    enum Kind: Character { case hills = "H", threshold = "T", intervals = "V", racePace = "R", fartlek = "F", pyramid = "Y", combo = "C" }
     struct Reps { var kind: Kind; var reps: Int; var minutes: Double }
 
     var minutes: Int
@@ -57,7 +59,7 @@ struct PlanRow {
         // The plan's own first session of each kind is what the base builds up to.
         let sessions = [Kind.hills, .threshold, .intervals].compactMap { kind in
             rows.lazy.filter { !$0.recovery }.flatMap(\.hard).first { $0.kind == kind }
-        }
+        } + [Reps(kind: .fartlek, reps: 8, minutes: 1)]
         let opening = count >= 4 ? 0.88 : 0.95
         var hardWeeks = 0
         return (0..<count).map { week in
@@ -86,7 +88,8 @@ struct PlanRow {
         let ratio = now / Double(first.minutes)
         guard ratio < 0.9 || ratio > 1.1 else { return rows }
         func less(_ r: Reps, _ share: Double) -> Reps {
-            Reps(kind: r.kind, reps: max(min(2, r.reps), Int((Double(r.reps) * share).rounded())), minutes: r.reps == 1 ? max(8, (r.minutes * share).rounded()) : r.minutes)
+            if r.kind == .pyramid { return Reps(kind: r.kind, reps: 1, minutes: max(2, (r.minutes * share).rounded())) }
+            return Reps(kind: r.kind, reps: max(min(2, r.reps), Int((Double(r.reps) * share).rounded())), minutes: r.reps == 1 ? max(8, (r.minutes * share).rounded()) : r.minutes)
         }
         if ratio < 1 {
             var level = max(now * 1.1, Double(first.minutes) * 0.4)
@@ -165,7 +168,7 @@ struct PlanRow {
     private var harder: PlanRow {
         var row = self
         func more(_ r: Reps) -> Reps {
-            r.reps == 1 ? Reps(kind: r.kind, reps: 1, minutes: r.minutes + 3) : Reps(kind: r.kind, reps: r.reps + 1, minutes: r.minutes)
+            r.reps == 1 ? Reps(kind: r.kind, reps: 1, minutes: r.minutes + (r.kind == .pyramid ? 1 : 3)) : Reps(kind: r.kind, reps: r.reps + 1, minutes: r.minutes)
         }
         row.hard = hard.map(more)
         let added = zip(row.hard, hard).reduce(0.0) { $0 + Double($1.0.reps) * $1.0.minutes - Double($1.1.reps) * $1.1.minutes }

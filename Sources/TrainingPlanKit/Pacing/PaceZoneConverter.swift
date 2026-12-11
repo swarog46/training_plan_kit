@@ -309,6 +309,7 @@ public struct PaceZoneConverter {
         speedPaceFinal: Int? = nil,
         raceDistanceMeters: Int? = nil,
         isCompetitive: Bool = false,
+        isBeginner: Bool = false,
         curve: Bool = false
     ) -> WorkoutInterval {
         // Race-pace work is prescribed at the PLANNED race-day pace — Daniels/
@@ -353,15 +354,19 @@ public struct PaceZoneConverter {
                             relative = (seconds <= 60 ? 0.955 : seconds <= 120 ? 0.985 : seconds >= 240 ? 1.01 : 1)
                                 - (raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true ? 0.012 : 0.008) * progressionFactor
                         } else {
-                            let pace = trainingRatios(speedPace).interval
+                            // A beginner's are close to 5K pace.
+                            let pace = max(isBeginner ? 0.98 : 0, trainingRatios(speedPace).interval)
                             relative = (seconds <= 60 ? min(0.955, pace - 0.02) : seconds <= 120 && speedPace < 330 ? pace - 0.01 : pace) - 0.004 * progressionFactor
                         }
-                        newTarget = .paceTarget(basePace: speedPace, relative: relative)
+                        // In a 5K plan, no faster than the race hoped for, but for the shortest reps.
+                        let race = raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true && seconds > 60 && !isCompetitive
+                            ? Double(plannedRacePace) / Double(speedPace) : 0
+                        newTarget = .paceTarget(basePace: speedPace, relative: max(relative, min(race, 1)))
                     } else {
                         // An hour's effort.
                         roundToFive = false
                         newTarget = .paceTarget(basePace: speedPace, relative: isCompetitive ? 1.07 - 0.012 * progressionFactor
-                            : trainingRatios(speedPace).threshold - 0.006 * progressionFactor)
+                            : trainingRatios(speedPace).threshold + (isBeginner ? 0.012 : 0) - 0.004 * progressionFactor)
                     }
                     break
                 }
@@ -605,6 +610,7 @@ public struct PaceZoneConverter {
                 speedPaceFinal: speedPaceFinal,
                 raceDistanceMeters: raceDistanceMeters,
                 isCompetitive: isCompetitive,
+                isBeginner: isBeginner,
                 curve: isCurve(workout)
             )
         }
@@ -1017,7 +1023,7 @@ public struct PaceZoneConverter {
             // A curve plan's hard sessions stay near what the runner can do today.
             let speedPaceNow = speedPace.map { now in
                 let then = lerp(now, speedPaceEnd)
-                return curve ? now + Int((Double(then - now) * 0.55).rounded()) : then
+                return curve ? now + Int((Double(then - now) * (isBeginner ? 0.25 : 0.4)).rounded()) : then
             }
 
             // Convert this event's workout with its specific progression

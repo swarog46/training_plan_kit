@@ -313,6 +313,11 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
             switch session.kind {
             case .hills: workout = hills((session.reps, session.minutes * 60))
             case .intervals: workout = intervals(rung)
+            case .fartlek:
+                workout = make(.intervals, .intervalRun, "Fartlek (\(session.reps) x \(Int(session.minutes))min)",
+                               reps(session.reps, session.minutes * 60, .fiveK, jog: session.minutes * 60))
+            case .pyramid: workout = pyramid(Int(session.minutes))
+            case .combo: workout = combo(rung)
             case .racePace: workout = racePace(rung)
             case .threshold:
                 workout = session.reps == 1
@@ -513,6 +518,27 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     private func intervals(_ rung: (Int, Double)) -> Workout {
         let (n, minutes) = rung
         return make(.intervals, .intervalRun, "Intervals (\(n) x \(Int(minutes))min)", reps(n, minutes * 60, .fiveK, jog: rows == nil ? (minutes > 2 ? 120 : 90) : minutes <= 1 ? 75 : minutes >= 4 ? 150 : 120))
+    }
+
+    /// A minute, two, up to the longest, and back down, jogging between.
+    private func pyramid(_ top: Int) -> Workout {
+        let runs = Array(1...max(1, top)) + (1..<max(1, top)).reversed()
+        var steps = [Step(seconds: warm, pace: .warm)]
+        for (n, minutes) in runs.enumerated() {
+            if n > 0 { steps.append(Step(seconds: runs[n - 1] > 2 ? 120 : 90, pace: .jog)) }
+            steps.append(Step(seconds: Double(minutes * 60), pace: .fiveK))
+        }
+        return make(isSubtypeEligible(.ladderIntervals) ? .ladderIntervals : .intervals, .intervalRun,
+                    "Pyramid (\(runs.map(String.init).joined(separator: "-")) min)", steps + [Step(seconds: cool, pace: .cool)])
+    }
+
+    /// Threshold reps, then four quicker minutes on tired legs.
+    private func combo(_ rung: (Int, Double)) -> Workout {
+        let (n, minutes) = rung
+        var steps = reps(n, minutes * 60, .threshold, jog: minutes > 10 ? 180 : 120)
+        let end = steps.removeLast()
+        for rep in 0..<4 { steps += [Step(seconds: rep == 0 ? 180 : 60, pace: .jog), Step(seconds: 60, pace: .fiveK)] }
+        return make(.threshold, .thresholdRun, "Threshold + Speed (\(n) x \(Int(minutes))min + 4 x 1min)", steps + [end])
     }
 
     private func progression(progress: Double) -> Workout {
