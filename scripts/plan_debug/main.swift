@@ -1295,3 +1295,86 @@ if mode == "season" {
         }
     }
 }
+
+// audit — every race plan at every length, start day and race day, checked against plain rules.
+if mode == "audit" {
+    PlanConfiguration.shipAccessibleTier = false
+    let cal = Calendar.current
+    func base(_ level: RunnerLevel, _ m: Int) -> PlanConfiguration? {
+        switch (level, m) {
+        case (.competitive, 21097): return .competitive21Default
+        case (.competitive, 42195): return .competitive42Default
+        case (.competitive, _): return nil
+        case (.beginner, 30000), (.beginner, 50000): return nil
+        case (_, 15000): return level == .beginner ? .beginner15Default : level == .intermediate ? .intermediate15Default : .advanced15Default
+        case (_, 16093): return level == .beginner ? .beginner10MiDefault : level == .intermediate ? .intermediate10MiDefault : .advanced10MiDefault
+        case (_, 30000): return level == .advanced ? .advanced30Default : .intermediate30Default
+        case (_, 50000): return level == .advanced ? .advanced50Default : .intermediate50Default
+        default: return .raceConfig(level: level, distanceMeters: m)
+        }
+    }
+    func isHard(_ w: Workout) -> Bool { w.type != .race && w.intervals.contains { $0.type == .work } && ![.strides, .easy, .long, .steadyLong].contains(w.subtype) }
+    var faults: [String: (Int, String)] = [:], built = 0
+    func fault(_ kind: String, _ tag: String) { faults[kind] = ((faults[kind]?.0 ?? 0) + 1, faults[kind]?.1 ?? tag) }
+    var shape: [String] = []
+    for level in [RunnerLevel.beginner, .intermediate, .advanced, .competitive] {
+        for m in [5000, 10000, 15000, 16093, 21097, 30000, 42195, 50000] {
+            guard let preset = base(level, m) else { continue }
+            let usual = preset.trainingDays.count
+            for dayCount in max(2, usual - 1)...min(7, usual + 1) {
+                if level == .competitive, dayCount != usual { continue }
+                for lateStart in 0..<7 {
+                    let start = cal.date(from: DateComponents(year: 2027, month: 1, day: 4 + lateStart))!
+                    for days in 6...230 {
+                        // Every day to the race from a Monday; the other start days every fifth.
+                        if lateStart > 0, days % 5 != lateStart % 5 { continue }
+                        var c = preset; c.planner = planner; 
+                        let pools: [Int: [Int]] = [2: [3, 0], 3: [2, 4, 0], 4: [2, 4, 6, 0], 5: [1, 2, 4, 6, 0], 6: [1, 2, 3, 4, 6, 0], 7: [0, 1, 2, 3, 4, 5, 6]]
+                        if dayCount != usual || level != .competitive { c.trainingDays = pools[dayCount]! }
+                        c.longestWorkoutDay = c.trainingDays.contains(0) ? 0 : c.trainingDays.max()!
+                        let race = cal.date(byAdding: .day, value: days, to: start)!
+                        let tag = "\(level.rawValue) \(m) \(dayCount)d start+\(lateStart) days=\(days)"
+                        let ev = createMarathonPlanV3(startDate: start, raceDate: race, from: workouts, planId: UUID(), config: c).sorted { $0.date < $1.date }
+                        built += 1
+                        if built % 40 == 0 {
+                            let again = createMarathonPlanV3(startDate: start, raceDate: race, from: workouts, planId: UUID(), config: c).sorted { $0.date < $1.date }
+                            if again.map(\.workout.key) != ev.map(\.workout.key) || again.map(\.date) != ev.map(\.date) { fault("not repeatable", tag) }
+                        }
+                        guard !ev.isEmpty else { fault("EMPTY", tag); continue }
+                        let races = ev.filter { $0.workout.type == .race }
+                        if races.count != 1 || !cal.isDate(races.first?.date ?? start, inSameDayAs: race) { fault("race not on race day", tag) }
+                        let dayNo = { (e: WorkoutEvent) in cal.dateComponents([.day], from: start, to: cal.startOfDay(for: e.date)).day! }
+                        let runs = ev.filter { $0.workout.type != .race }
+                        if runs.contains(where: { dayNo($0) < 0 }) { fault("run before start", tag) }
+                        if runs.contains(where: { dayNo($0) >= days }) { fault("run on or after race day", tag) }
+                        if Set(ev.map(dayNo)).count != ev.count { fault("two runs one day", tag) }
+                        if runs.contains(where: { isHard($0.workout) && days - dayNo($0) == 1 }) { fault("hard run the day before the race", tag) }
+                        if runs.contains(where: { isHard($0.workout) && days - dayNo($0) == 2 }) { fault("hard run 2 days before", tag) }
+                        if runs.contains(where: { days - dayNo($0) == 1 && $0.workout.duration > 45 * 60 }) { fault(">45 min the day before", tag) }
+                        if runs.contains(where: { $0.workout.duration < 15 * 60 || $0.workout.intervals.isEmpty }) { fault("run too short or without steps", tag) }
+                        if runs.contains(where: { $0.workout.intervals.reduce(0) { $0 + Int($1.duration) } - Int($0 .workout.duration) != 0 }) { fault("steps don't add up", tag) }
+                        let hardDays = runs.filter { isHard($0.workout) }.map(dayNo)
+                        if zip(hardDays, hardDays.dropFirst()).contains(where: { $1 - $0 == 1 }) { fault("hard runs on two days running", tag) }
+                        // Seven-day blocks counted back from the race.
+                        var week = [Int](repeating: 0, count: days / 7 + 1), long = week
+                        for e in runs { let back = (days - 1 - dayNo(e)) / 7; guard back < week.count, back >= 0 else { continue }; week[back] += Int(e.workout.duration) / 60; long[back] = max(long[back], Int(e.workout.duration) / 60) }
+                        let peak = week.max()!
+                        if days >= 42 {
+                            if Double(week[0]) > 0.7 * Double(peak) { fault("race week over 70% of the peak", tag) }
+                            if week[1...].firstIndex(of: peak) == 1, days >= 56 { fault("peak the week before race week", tag) }
+                            if long.firstIndex(of: long.max()!)! * 7 < (m >= 30000 ? 14 : 7) { fault("longest run too close to the race", tag) }
+                        }
+                        let full = Array(week.dropLast().reversed())   // first to last, race week last
+                        for i in full.indices.dropFirst(2).dropLast() { let before = max(full[i - 1], full[i - 2]); if full[i] - before > 25, Double(full[i]) > 1.22 * Double(before) { fault("week grows over 22%", tag); break } }
+                        let longs = Array(long.dropLast().reversed())
+                        for i in longs.indices.dropFirst(3).dropLast() { let before = longs[max(0, i - 4)..<i].max()!; if longs[i] - before > 15, Double(longs[i]) > 1.25 * Double(before) { fault("long run grows over 25%", tag); break } }
+                        if lateStart == 0, dayCount == usual, (days + 1) % 7 == 0, [6, 10, 13, 16, 20, 24, 30].contains((days + 1) / 7) { shape.append("\(level.rawValue) \(m) \((days + 1) / 7)w: " + full.map(String.init).joined(separator: " ") + " | long " + longs.map(String.init).joined(separator: " ")) }
+                    }
+                }
+            }
+        }
+    }
+    print("built \(built)")
+    for (k, v) in faults.sorted(by: { $0.value.0 > $1.value.0 }) { print(k, v.0, "e.g.", v.1) }
+    if ProcessInfo.processInfo.environment["SHAPE"] != nil { shape.forEach { print($0) } }
+}
