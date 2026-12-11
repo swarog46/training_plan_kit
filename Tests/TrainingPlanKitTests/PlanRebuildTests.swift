@@ -1,0 +1,109 @@
+import XCTest
+@testable import TrainingPlanKit
+
+/// After a lot of missed runs the rest of the plan changes shape, on every kind of plan.
+final class PlanRebuildTests: XCTestCase {
+    private let catalog = loadSampleCatalog()
+    private let cal = Calendar.current
+    private let start = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 4))!
+
+    private func day(_ n: Int) -> Date { cal.date(byAdding: .day, value: n, to: start)! }
+    private func events(_ c: PlanConfiguration, _ weeks: Int) -> [WorkoutEvent] {
+        createMarathonPlanV3(startDate: start, raceDate: day(weeks * 7 - 1), from: catalog, planId: UUID(), config: c).sorted { $0.date < $1.date }
+    }
+    /// The plan on day `today`, its last `lost` days not run.
+    private func stopped(_ e: [WorkoutEvent], today: Int, lost: Int) -> [WorkoutEvent] {
+        e.map { var x = $0; x.isCompleted = $0.date < day(today - lost); return x }
+    }
+    private func weekly(_ e: [WorkoutEvent], from: Date) -> [Int] {
+        let left = e.filter { $0.date >= from && $0.workout.type != .race }
+        let by = Dictionary(grouping: left) { cal.dateComponents([.day], from: start, to: cal.startOfDay(for: $0.date)).day! / 7 }
+        return by.keys.sorted().map { by[$0]!.reduce(0) { $0 + $1.workout.minutes } }
+    }
+    private func race(_ level: RunnerLevel, _ meters: Int) -> PlanConfiguration {
+        var c = PlanConfiguration.raceConfig(level: level, distanceMeters: meters); c.planner = .curve; return c
+    }
+    private func curve(_ c: PlanConfiguration) -> PlanConfiguration { var c = c; c.planner = .curve; return c }
+
+    func testAdviceFollowsWhatWasMissed() {
+        let c = race(.intermediate, 21097), e = events(c, 14)
+        func advice(_ lost: Int) -> PlanRebuild.Advice { PlanRebuild.report(stopped(e, today: 42, lost: lost), config: c, today: day(42)).advice }
+        XCTAssertEqual(advice(0), .keep)
+        XCTAssertEqual(advice(4), .keep)
+        XCTAssertEqual(advice(9), .easeBack)
+        XCTAssertEqual(advice(15), .rebuild)
+        XCTAssertNil(PlanRebuild.report(stopped(e, today: 42, lost: 15), config: c, today: day(42)).fewerDays, "a break is not a habit")
+    }
+
+    func testKeepingIsANoOp() {
+        let c = race(.intermediate, 21097), e = stopped(events(c, 14), today: 42, lost: 3)
+        let out = PlanRebuild.rebuilt(e, config: c, from: day(42), catalog: catalog, planId: UUID())
+        XCTAssertEqual(out.events.map(\.id), e.map(\.id))
+        XCTAssertEqual(out.events.map(\.workout.key), e.map(\.workout.key))
+    }
+
+    func testRunningHalfTheWeekOffersFewerDays() {
+        let c = race(.intermediate, 21097)
+        var e = events(c, 14)
+        let byWeek = Dictionary(grouping: e.indices) { cal.dateComponents([.day], from: start, to: e[$0].date).day! / 7 }
+        for (week, indices) in byWeek where week < 6 { for (n, i) in indices.sorted(by: { e[$0].date < e[$1].date }).enumerated() { e[i].isCompleted = n % 2 == 1 } }
+        let report = PlanRebuild.report(e, config: c, today: day(42))
+        XCTAssertEqual(report.advice, .rebuild)
+        XCTAssertEqual(report.fewerDays?.count, 3)
+        var less = c; less.trainingDays = report.fewerDays!
+        let out = PlanRebuild.rebuilt(e, config: less, from: day(42), catalog: catalog, planId: UUID())
+        let runs = Dictionary(grouping: out.events.filter { $0.date >= day(42) }) { cal.dateComponents([.day], from: start, to: $0.date).day! / 7 }
+        for (week, r) in runs { XCTAssertLessThanOrEqual(r.count, week == 13 ? 4 : 3, "week \(week)") }
+    }
+
+    func testEveryRacePlanRebuilds() {
+        var all: [(PlanConfiguration, Int, String)] = []
+        for (level, n) in [(RunnerLevel.beginner, "b"), (.intermediate, "i"), (.advanced, "a")] {
+            for (m, w) in [(5000, 8), (10000, 10), (21097, 14), (42195, 18)] { all.append((race(level, m), w, "\(m) \(n)")) }
+        }
+        all += [(curve(.beginner15Default), 12, "15K b"), (curve(.advanced15Default), 12, "15K a"), (curve(.intermediate30Default), 16, "30K i"),
+                (curve(.advanced50Default), 18, "50K a"), (curve(.competitive21Default), 14, "pro 21"), (curve(.competitive42Default), 18, "pro 42")]
+        for (c, weeks, name) in all {
+            let usual = events(c, weeks)
+            for today in stride(from: 24, to: weeks * 7 - 1, by: 3) {
+                for lost in [9, 15, 22, 36, 60] where lost < today {
+                    let e = stopped(usual, today: today, lost: lost), tag = "\(name) day \(today) lost \(lost)"
+                    let out = PlanRebuild.rebuilt(e, config: c, from: day(today), catalog: catalog, planId: UUID())
+                    XCTAssertEqual(out.events.filter { $0.date < day(today) }.map(\.workout.key), e.filter { $0.date < day(today) }.map(\.workout.key), tag)
+                    XCTAssertEqual(out.events.filter { $0.workout.type == .race }.map(\.date), usual.filter { $0.workout.type == .race }.map(\.date), tag)
+                    XCTAssertEqual(out.events.last?.workout.type, .race, tag)
+                    let ahead = out.events.filter { $0.date >= day(today) }
+                    XCTAssertLessThanOrEqual(weekly(out.events, from: day(today)).max() ?? 0, Int(Double(weekly(usual, from: start).max()!) * 1.03), "\(tag): never above the plan's peak")
+                    XCTAssertEqual(Set(ahead.map { cal.startOfDay(for: $0.date) }).count, ahead.count, "\(tag): a run a day")
+                    for x in ahead where x.workout.type != .race {
+                        XCTAssertGreaterThanOrEqual(x.workout.minutes, 15, "\(tag) \(x.workout.title)")
+                        XCTAssertEqual(Int64(x.workout.intervals.reduce(0) { $0 + $1.duration }.rounded()), x.workout.duration, "\(tag) \(x.workout.title)")
+                    }
+                    if lost >= 15 {
+                        let first = ahead.first { $0.workout.type != .race }
+                        if let first, cal.dateComponents([.day], from: first.date, to: usual.last!.date).day! > 7 {
+                            XCTAssertNil(first.workout.subtype.isLongRun ? nil : first.workout.subtype.qualityRank, "\(tag): easy first")
+                        }
+                        XCTAssertLessThanOrEqual(out.longestAfter, usual.map(\.workout.minutes).max()!, tag)
+                    }
+                }
+            }
+        }
+    }
+
+    func testPlansWithoutARacePickUpWhereTheyStopped() {
+        for (c, weeks, name) in [(PlanConfiguration.couchTo5K, 9, "c25k"), (.walkToRun, 6, "walk"), (.returnToRunning, 4, "return"),
+                                 (.vo2maxIntermediate, 8, "vo2"), (.maintenanceBeginner, 12, "maint"), (.shortRunsAdvanced, 12, "short")] {
+            let c = curve(c), usual = events(c, weeks)
+            let e = stopped(usual, today: 28, lost: 16)
+            let out = PlanRebuild.rebuilt(e, config: c, from: day(28), catalog: catalog, planId: UUID())
+            let ahead = out.events.filter { $0.date >= day(28) }
+            XCTAssertFalse(ahead.isEmpty, name)
+            XCTAssertEqual(Set(out.events.map(\.id)).count, out.events.count, name)
+            if c.writtenProtocol != nil {
+                XCTAssertEqual(ahead.last?.workout.key, usual.last?.workout.key, "\(name): ends on the same run")
+                XCTAssertGreaterThan(out.endDate, day(weeks * 7 - 1), "\(name): ends later")
+            }
+        }
+    }
+}
