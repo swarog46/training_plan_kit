@@ -343,7 +343,7 @@ public struct PaceZoneConverter {
                         roundToFive = false
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
-                        // Close to today's fitness: the anchor takes only a third of the gain hoped for.
+                        // Close to today's fitness: the anchor takes about half of the gain hoped for.
                         roundToFive = false
                         let short = raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
                         newTarget = .paceTarget(basePace: speedPace, relative: (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0)
@@ -1000,7 +1000,7 @@ public struct PaceZoneConverter {
             // A curve plan's hard sessions stay near what the runner can do today.
             let speedPaceNow = speedPace.map { now in
                 let then = lerp(now, speedPaceEnd)
-                return curve ? now + Int((Double(then - now) * 0.35).rounded()) : then
+                return curve ? now + Int((Double(then - now) * 0.55).rounded()) : then
             }
 
             // Convert this event's workout with its specific progression
