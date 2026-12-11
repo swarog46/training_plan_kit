@@ -343,15 +343,24 @@ public struct PaceZoneConverter {
                         roundToFive = false
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
-                        // Close to today's fitness: the anchor takes about half of the gain hoped for.
+                        // Interval pace for the runner's fitness; short reps a little quicker. The anchor
+                        // takes about half of the gain hoped for.
                         roundToFive = false
-                        let short = raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true
-                        newTarget = .paceTarget(basePace: speedPace, relative: (interval.duration <= 60 ? 0.955 : interval.duration <= 120 ? 0.985 : 1.0)
-                            + (isCompetitive && interval.duration >= 240 ? 0.01 : 0) - (short ? 0.012 : 0.008) * progressionFactor)
+                        let seconds = interval.duration
+                        let relative: Double
+                        if isCompetitive {
+                            relative = (seconds <= 60 ? 0.955 : seconds <= 120 ? 0.985 : seconds >= 240 ? 1.01 : 1)
+                                - (raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true ? 0.012 : 0.008) * progressionFactor
+                        } else {
+                            let pace = trainingRatios(speedPace).interval
+                            relative = (seconds <= 60 ? min(0.955, pace - 0.02) : seconds <= 120 ? pace - 0.01 : pace) - 0.004 * progressionFactor
+                        }
+                        newTarget = .paceTarget(basePace: speedPace, relative: relative)
                     } else {
-                        // An hour's effort; for slow runners that is a good deal easier than 5K pace.
+                        // An hour's effort.
                         roundToFive = false
-                        newTarget = .paceTarget(basePace: speedPace, relative: (isCompetitive ? 1.07 : speedPace > 330 ? 1.09 : 1.08) - 0.012 * progressionFactor)
+                        newTarget = .paceTarget(basePace: speedPace, relative: isCompetitive ? 1.07 - 0.012 * progressionFactor
+                            : trainingRatios(speedPace).threshold - 0.006 * progressionFactor)
                     }
                     break
                 }
@@ -429,8 +438,8 @@ public struct PaceZoneConverter {
                    subtype == .long || subtype == .mediumLong || subtype == .steadyLong {
                     relative *= 0.95
                 }
-                // A curve plan runs easy a touch slower, its easy days slowest.
-                if curve, zone == 2 { relative *= (subtype == .easy || subtype == .strides ? 1.04 : 1.02) - (isCompetitive ? (raceDistanceMeters ?? 0) < 30000 ? 0.01 : 0.04 : 0) }
+                // A curve plan runs easy a touch slower.
+                if curve, zone == 2 { relative *= 1.02 - (isCompetitive ? (raceDistanceMeters ?? 0) < 30000 ? 0.01 : 0.04 : 0) }
                 newTarget = .paceTarget(basePace: racePace, relative: relative)
             }
         case .noRange:
@@ -518,6 +527,13 @@ public struct PaceZoneConverter {
             r = min(r, Double(racePace) / Double(speedPace))
         }
         return r
+    }
+
+    /// Daniels' interval (97.5% of VO2max) and threshold (88%) pace as shares of 5K pace. A slow
+    /// runner's 5K takes over half an hour, so it is closer to threshold than a fast one's.
+    static func trainingRatios(_ fiveKPace: Int) -> (interval: Double, threshold: Double) {
+        let faster = Double(380 - max(205, min(400, fiveKPace)))
+        return (0.960 + 0.000165 * faster, 1.042 + 0.000178 * faster)
     }
 
     // MARK: - Workout Conversion
