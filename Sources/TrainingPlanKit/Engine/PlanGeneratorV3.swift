@@ -1319,8 +1319,21 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
         return []
     }
     
-    let totalWeeks = Int(max(1, ceil(Double(days) / 7)))
-    
+    var totalWeeks = Int(max(1, ceil(Double(days) / 7)))
+
+    // A curve plan trains in weeks from Monday and gives its race week the seven days before the
+    // race, whatever weekday that is. A race early in a week (Monday to Wednesday) takes the
+    // week before as its race week.
+    let sevenDays = config.planner == .curve && config.writtenProtocol == nil && config.distance > 0 && !config.isVO2Max && config.carried == nil
+    func monday(_ date: Date) -> Date { calendar.date(byAdding: .day, value: -((calendar.component(.weekday, from: date) + 5) % 7), to: date)! }
+    let firstMonday = monday(normalizedStartDate)
+    let raceWeekStart = calendar.date(byAdding: .day, value: -7, to: normalizedRaceDate)!
+    if sevenDays {
+        let weeks = (calendar.dateComponents([.day], from: firstMonday, to: monday(normalizedRaceDate)).day ?? 0) / 7 + 1
+        let raceWeekday = (calendar.component(.weekday, from: normalizedRaceDate) + 5) % 7   // 0 = Monday
+        totalWeeks = max(1, raceWeekday < 3 ? weeks - 1 : weeks)
+    }
+
     // Generate plan using Python-ported logic
     let (planByWeek, deloadWeeks, taperWeeks) = generatePlanV3WithDeloads(config: config, totalWeeks: totalWeeks, allWorkouts: workouts)
     
@@ -1328,7 +1341,7 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
     
     // Convert to WorkoutEvents
     for (weekIndex, weekWorkouts) in planByWeek.sorted(by: { $0.key < $1.key }) {
-        let weekStartDate = calendar.date(byAdding: .weekOfYear, value: weekIndex, to: normalizedStartDate)!
+        let weekStartDate = calendar.date(byAdding: .day, value: weekIndex * 7, to: sevenDays ? firstMonday : normalizedStartDate)!
 
         // Assign workouts to training days
         let trainingDays = config.trainingDays.sorted()
@@ -1506,7 +1519,11 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
         
         // Create events
         for (workout, dayOfWeek) in assignedWorkouts {
-            if let workoutDate = getDateForWeekday(weekStartDate: weekStartDate, weekdayIndex: dayOfWeek) {
+            let isRaceWeek = sevenDays && weekIndex == totalWeeks - 1
+            let inRaceWeek = (dayOfWeek - calendar.component(.weekday, from: raceWeekStart) + 8) % 7
+            let date = isRaceWeek ? calendar.date(byAdding: .day, value: inRaceWeek, to: raceWeekStart)
+                : getDateForWeekday(weekStartDate: weekStartDate, weekdayIndex: dayOfWeek)
+            if let workoutDate = date, !sevenDays || isRaceWeek || workoutDate < raceWeekStart {
                 if workoutDate >= normalizedStartDate && workoutDate < normalizedRaceDate {
                     var ev = WorkoutEvent(workout: workout, planId: planId, date: workoutDate)
                     ev.isDeloadWeek = deloadWeeks.contains(weekIndex)
@@ -1555,7 +1572,7 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
         if chosen.count == hard.count {
             var cost = 0
             for (n, day) in chosen.enumerated() {
-                cost += after(day) == 6 ? 6 : after(day) == 1 ? (longMinutes >= 100 ? 4 : 1) : 0
+                cost += after(day) == 6 ? 6 : after(day) == 1 ? (longMinutes >= 70 ? 5 : 1) : 0
                 for other in chosen.dropFirst(n + 1) { cost += abs(after(day) - after(other)) == 1 ? 8 : 0 }
                 // An easy run between two hard ones.
                 if n > 0, let i = days.firstIndex(of: day), i > 0, days[i - 1] == chosen[n - 1] { cost += 3 }

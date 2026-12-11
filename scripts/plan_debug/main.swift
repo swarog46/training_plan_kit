@@ -1326,8 +1326,8 @@ if mode == "audit" {
                 for lateStart in 0..<7 {
                     let start = cal.date(from: DateComponents(year: 2027, month: 1, day: 4 + lateStart))!
                     for days in 6...230 {
-                        // Every day to the race from a Monday; the other start days every fifth.
-                        if lateStart > 0, days % 5 != lateStart % 5 { continue }
+                        // Every day to the race from a Monday on the usual days; the rest every eleventh.
+                        if lateStart > 0 || dayCount != usual, days % 11 != lateStart { continue }
                         var c = preset; c.planner = planner; 
                         let pools: [Int: [Int]] = [2: [3, 0], 3: [2, 4, 0], 4: [2, 4, 6, 0], 5: [1, 2, 4, 6, 0], 6: [1, 2, 3, 4, 6, 0], 7: [0, 1, 2, 3, 4, 5, 6]]
                         if dayCount != usual || level != .competitive { c.trainingDays = pools[dayCount]! }
@@ -1352,22 +1352,27 @@ if mode == "audit" {
                         if runs.contains(where: { isHard($0.workout) && days - dayNo($0) == 2 }) { fault("hard run 2 days before", tag) }
                         if runs.contains(where: { days - dayNo($0) == 1 && $0.workout.duration > 45 * 60 }) { fault(">45 min the day before", tag) }
                         if runs.contains(where: { $0.workout.duration < 15 * 60 || $0.workout.intervals.isEmpty }) { fault("run too short or without steps", tag) }
-                        if runs.contains(where: { $0.workout.intervals.reduce(0) { $0 + Int($1.duration) } - Int($0 .workout.duration) != 0 }) { fault("steps don't add up", tag) }
+                        if runs.contains(where: { $0.workout.intervals.reduce(0) { $0 + Int($1.duration) } - Int($0 .workout.duration) != 0 }) { let w = runs.first { $0.workout.intervals.reduce(0) { $0 + Int($1.duration) } != Int($0.workout.duration) }!.workout
+                            fault("steps don't add up", tag + " \(w.subtype.rawValue) \(w.duration) \(w.intervals.map { Int($0.duration) })") }
                         let hardDays = runs.filter { isHard($0.workout) }.map(dayNo)
-                        if zip(hardDays, hardDays.dropFirst()).contains(where: { $1 - $0 == 1 }) { fault("hard runs on two days running", tag) }
+                        if zip(hardDays, hardDays.dropFirst()).contains(where: { $1 - $0 == 1 }) {
+                            let i = zip(hardDays, hardDays.dropFirst()).enumerated().first { $1.1 - $1.0 == 1 }!.element
+                            let h = runs.filter { [i.0, i.1].contains(dayNo($0)) }.map { "day \(dayNo($0)) \($0.workout.subtype.rawValue)" }
+                            fault("hard runs on two days running" + (i.1 / 7 >= (days - 1) / 7 ? ", race week" : ""), tag + " \(h)")
+                        }
                         // Seven-day blocks counted back from the race.
                         var week = [Int](repeating: 0, count: days / 7 + 1), long = week
                         for e in runs { let back = (days - 1 - dayNo(e)) / 7; guard back < week.count, back >= 0 else { continue }; week[back] += Int(e.workout.duration) / 60; long[back] = max(long[back], Int(e.workout.duration) / 60) }
                         let peak = week.max()!
                         if days >= 42 {
-                            if Double(week[0]) > 0.7 * Double(peak) { fault("race week over 70% of the peak", tag) }
-                            if week[1...].firstIndex(of: peak) == 1, days >= 56 { fault("peak the week before race week", tag) }
+                            if Double(week[0]) > 0.7 * Double(peak) { fault("race week over 70% of the peak", tag + " \(week)") }
+                            if week[1...].firstIndex(of: peak) == 1, days >= 56 { fault("peak the week before race week", tag + " \(week)") }
                             if long.firstIndex(of: long.max()!)! * 7 < (m >= 30000 ? 14 : 7) { fault("longest run too close to the race", tag) }
                         }
                         let full = Array(week.dropLast().reversed())   // first to last, race week last
-                        for i in full.indices.dropFirst(2).dropLast() { let before = max(full[i - 1], full[i - 2]); if full[i] - before > 25, Double(full[i]) > 1.22 * Double(before) { fault("week grows over 22%", tag); break } }
+                        for i in full.indices.dropFirst(2).dropLast() { let before = max(full[i - 1], full[i - 2]); if full[i] - before > 25, Double(full[i]) > 1.22 * Double(before) { fault("week grows over 22%", tag + " \(full)"); break } }
                         let longs = Array(long.dropLast().reversed())
-                        for i in longs.indices.dropFirst(3).dropLast() { let before = longs[max(0, i - 4)..<i].max()!; if longs[i] - before > 15, Double(longs[i]) > 1.25 * Double(before) { fault("long run grows over 25%", tag); break } }
+                        for i in longs.indices.dropFirst(3).dropLast() { let before = longs[max(0, i - 4)..<i].max()!; if longs[i] - before > 15, Double(longs[i]) > 1.25 * Double(before) { fault("long run grows over 25%", tag + " \(longs)"); break } }
                         if lateStart == 0, dayCount == usual, (days + 1) % 7 == 0, [6, 10, 13, 16, 20, 24, 30].contains((days + 1) / 7) { shape.append("\(level.rawValue) \(m) \((days + 1) / 7)w: " + full.map(String.init).joined(separator: " ") + " | long " + longs.map(String.init).joined(separator: " ")) }
                     }
                 }
@@ -1377,4 +1382,77 @@ if mode == "audit" {
     print("built \(built)")
     for (k, v) in faults.sorted(by: { $0.value.0 > $1.value.0 }) { print(k, v.0, "e.g.", v.1) }
     if ProcessInfo.processInfo.environment["SHAPE"] != nil { shape.forEach { print($0) } }
+}
+
+// edits — what a runner can change on a plan, on 1.16 plans: paces, intensity, missed weeks.
+if mode == "edits" {
+    PlanConfiguration.shipAccessibleTier = false
+    let cal = Calendar.current
+    let today = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
+    func isHard(_ w: Workout) -> Bool { w.type != .race && w.intervals.contains { $0.type == .work } && ![.strides, .easy, .long, .steadyLong].contains(w.subtype) }
+    func paces(_ w: Workout) -> [Double] { w.intervals.compactMap { if case .paceTarget(let b, let r) = $0.target { return Double(b) * r }; return nil } }
+    func week(_ ev: [WorkoutEvent], _ start: Date) -> [Int] {
+        var out: [Int: Int] = [:]
+        for e in ev where e.workout.type != .race { out[cal.dateComponents([.day], from: start, to: e.date).day! / 7, default: 0] += Int(e.workout.duration) / 60 }
+        return (0...(out.keys.max() ?? 0)).map { out[$0] ?? 0 }
+    }
+    for (level, v) in [(RunnerLevel.beginner, 32.0), (.intermediate, 43.0), (.advanced, 52.0)] {
+        for (m, weeks) in [(5000, 8), (10000, 10), (21097, 14), (42195, 18)] {
+            var c = PlanConfiguration.raceConfig(level: level, distanceMeters: m); c.planner = planner
+            let done = weeks / 2 - 1   // weeks behind us
+            let start = cal.date(byAdding: .day, value: -done * 7, to: today)!, race = cal.date(byAdding: .day, value: weeks * 7 - 1, to: start)!
+            let l = level == .beginner ? 0 : level == .intermediate ? 1 : 2
+            let now = VDOT(value: v), perWeek = 0.2, ceiling = [8.0, 9, 10][l]
+            let end = now.projected(afterWeeks: weeks, perWeek: perWeek, adaptationCeiling: ceiling)
+            func rp(_ v: VDOT) -> Int { SeasonPlanBuilder.racePace(distanceMeters: m, vdot: v)! }
+            let pc: PaceProgressionConfig = level == .beginner ? .beginner : level == .intermediate ? .intermediate : .advanced
+            let id = UUID()
+            func gen(_ c: PlanConfiguration, _ s: Date) -> [WorkoutEvent] { createMarathonPlanV3(startDate: s, raceDate: race, from: workouts, planId: id, config: c).sorted { $0.date < $1.date } }
+            var ev = PaceZoneConverter.applyPaceProgression(to: gen(c, start), racePace: rp(now), conversationalPace: now.easyPaceSecondsPerKm, speedPace: now.fiveKPaceSecondsPerKm, config: pc, startDate: start, endDate: race, racePaceEnd: rp(end), conversationalPaceEnd: end.easyPaceSecondsPerKm, speedPaceEnd: end.fiveKPaceSecondsPerKm, raceDistanceMeters: m, isCompetitive: false, isBeginner: l == 0, isAdvanced: l == 2)
+            for i in ev.indices where ev[i].date < today { ev[i].isCompleted = true }
+            let tag = "\(level.rawValue) \(m)"
+            var plan = Plan(id: id, name: "x", startDate: start, endDate: race, events: ev, difficultyLevel: level == .beginner ? .beginner : level == .intermediate ? .intermediate : .advanced, raceDistance: m)
+            let stored = PlanRecalculator.storedPlannedRacePace(plan)
+            print("==", tag, "goal pace", rp(end), "read back", stored ?? 0, stored.map { abs($0 - rp(end)) <= 3 } == true ? "" : "WRONG")
+            func run(_ name: String, _ vdot: VDOT, derived: Bool = false, over: Int? = nil, _ cfg: PlanConfiguration? = nil, want: Int) {
+                var inp = PlanRecalculator.Input(plan: plan, currentVDOT: vdot, asOf: today, perWeek: perWeek, adaptationCeiling: ceiling, config: pc) { _, s, _ in gen(cfg ?? c, s) }
+                inp.currentVDOTDerivedFromPlannedPace = derived; inp.plannedRacePaceOverride = over
+                let r = PlanRecalculator.recalculate(inp)
+                let f = r.events.filter { $0.date >= today }, o = plan.events.filter { $0.date >= today }
+                let same = f.map(\.workout.id) == o.map(\.workout.id)
+                var faster = 0, slower = 0
+                for (a, b) in zip(f, o) where a.workout.id == b.workout.id { for (x, y) in zip(paces(a.workout), paces(b.workout)) { if x < y - 1.01 { faster += 1 } else if x > y + 1.01 { slower += 1 } } }
+                let pastSame = r.events.filter { $0.date < today }.map(\.workout.key) == plan.events.filter { $0.date < today }.map(\.workout.key)
+                let bad = want == 0 ? faster + slower > 0 : want > 0 ? faster > 0 || slower == 0 : slower > 0 || faster == 0
+                var line: [String] = ["  ", name, "\(r.oldPlannedRacePace ?? 0) -> \(r.newPlannedRacePace)", "faster \(faster) slower \(slower)"]
+                if !same { line.append("SESSIONS CHANGED") }
+                if !pastSame { line.append("PAST CHANGED") }
+                if cfg == nil, bad { line.append("BAD") }
+                if cfg != nil {
+                    let h0 = o.filter { isHard($0.workout) }.count, h1 = f.filter { isHard($0.workout) }.count
+                    line.append("weeks \(week(o, today)) -> \(week(f, today)), hard \(h0) -> \(h1)")
+                }
+                print(line.joined(separator: " "))
+            }
+            if let stored, let pv = VDOT.fromRacePace(secondsPerKm: stored, distanceMeters: m) {
+                run("no change    ", pv, derived: true, want: 0)
+                run("5 s easier   ", pv, derived: true, over: stored + 5, want: 1)
+                run("5 s harder   ", pv, derived: true, over: stored - 5, want: -1)
+                run("missed 4 wks ", VDOT(value: pv.value - 1.5), derived: true, want: 1)
+                if l > 0 { run("gentler      ", pv, derived: true, c.with(PlanIntensity.gentler), want: 1) }
+                if c.intensities.contains(.harder) { run("harder       ", pv, derived: true, c.with(PlanIntensity.harder), want: 1) }
+                run("more recovery", pv, derived: true, c.with(PlanOptions(extendedRecovery: true)), want: 1)
+            }
+            let mid = VDOT(value: now.value + perWeek * Double(done))
+            run("fitter test  ", VDOT(value: mid.value + 2), want: -1)
+            run("slower test  ", VDOT(value: mid.value - 2), want: 1)
+            // Two lost weeks: the rest rebuilt from tomorrow, climbing from what was run.
+            for i in plan.events.indices where plan.events[i].date >= cal.date(byAdding: .day, value: -14, to: today)! && plan.events[i].date < today { plan.events[i].isCompleted = false }
+            let fresh = gen(c, today)
+            let ramp = ComebackRamp.capped(fresh, after: plan.events.filter { $0.date < today }, opening: today)
+            print("   planned ", week(ev, start), "done", done, "weeks, 2 lost; rebuilt", week(ramp, today), "race", ramp.contains { $0.workout.type == .race })
+            let busy = PlanBreak.busyWeek(ev.filter { !$0.isCompleted }, today: today)
+            print("   busy week drops", busy.count, busy.map(\.workout.subtype.rawValue), "| time off 7 days drops", PlanBreak.timeOff(ev, from: today, through: cal.date(byAdding: .day, value: 6, to: today)!).count)
+        }
+    }
 }

@@ -22,9 +22,18 @@ struct PlanRow {
     /// The weeks before race week for a plan of this many weeks. A season's later blocks start
     /// from carried fitness and stay with the curve.
     static func plan(_ config: PlanConfiguration, weeks: Int) -> [PlanRow]? {
+        guard let rows = written(config, weeks: weeks) else { return nil }
+        guard config.maxQualitySessions == .max else { return rows }
+        // Harder: an extra rep in the hard sessions and a little more running, up to the taper.
+        let peak = rows.lastIndex { row in row.minutes == rows.map(\.minutes).max() } ?? 0
+        return rows.enumerated().map { $0 <= peak && !$1.recovery ? $1.harder : $1 }
+    }
+
+    private static func written(_ config: PlanConfiguration, weeks: Int) -> [PlanRow]? {
         guard config.carried == nil, let plans = plans[name(config)], let longest = plans.keys.max(), let shortest = plans.keys.min(),
-              weeks >= shortest, weeks <= longest + 12 else { return nil }
+              weeks >= 2 else { return nil }
         if let rows = plans[weeks] { return rows }
+        if weeks < shortest, let rows = plans[shortest] { return shortened(rows, to: weeks - 1) }
         if let next = plans.keys.filter({ $0 > weeks }).min(), var rows = plans[next] {
             // Between two lengths: the longer plan without its second week.
             while rows.count > weeks - 1 { rows.remove(at: 1) }
@@ -35,6 +44,37 @@ struct PlanRow {
         let block = Array(rows.prefix((rows.firstIndex(where: \.recovery) ?? 3) + 1))
         while rows.count < weeks - 1 { rows.insert(contentsOf: block.suffix(weeks - 1 - rows.count), at: 0) }
         return rows
+    }
+
+    /// A plan too short to build in: the same first week and the same end, held to what
+    /// can be built up to from that first week.
+    private static func shortened(_ plan: [PlanRow], to count: Int) -> [PlanRow] {
+        guard let first = plan.first else { return [] }
+        var rows = plan
+        while rows.count > count, let i = rows.lastIndex(where: \.recovery) { rows.remove(at: i) }
+        while rows.count > max(count, 2) { rows.remove(at: 1) }
+        if count == 1 { rows = Array(rows.suffix(1)) }
+        return rows.enumerated().map { week, row in
+            var row = row
+            let share = min(1, Double(first.minutes) * (1 + 0.08 * Double(week)) / Double(row.minutes))
+            row.minutes = Int(Double(row.minutes) * share)
+            row.long = min(row.long, Int(Double(first.long) * (1 + 0.12 * Double(week))))
+            func less(_ r: Reps) -> Reps { Reps(kind: r.kind, reps: max(min(2, r.reps), Int((Double(r.reps) * share).rounded())), minutes: r.minutes) }
+            row.hard = row.hard.map(less)
+            row.longFast = row.longFast.map(less)
+            return row
+        }
+    }
+
+    private var harder: PlanRow {
+        var row = self
+        func more(_ r: Reps) -> Reps {
+            r.reps == 1 ? Reps(kind: r.kind, reps: 1, minutes: r.minutes + 3) : Reps(kind: r.kind, reps: r.reps + 1, minutes: r.minutes)
+        }
+        row.hard = hard.map(more)
+        let added = zip(row.hard, hard).reduce(0.0) { $0 + Double($1.0.reps) * $1.0.minutes - Double($1.1.reps) * $1.1.minutes }
+        row.minutes = Int(Double(minutes) * 1.03 + added * 1.4)
+        return row
     }
 
     /// The weeks of a plan without a race: VO2 max, maintenance, Short Runs.

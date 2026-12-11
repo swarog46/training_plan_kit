@@ -371,7 +371,7 @@ public extension PlanConfiguration {
     var intensities: [PlanIntensity] {
         let isRacePlan = distance > 0 && !isCouchTo5K && !isVO2Max && fixedProtocol == nil
         guard isRacePlan, !extendedRecovery, runnerLevel == .intermediate || runnerLevel == .advanced else { return [] }
-        return defaultQualityCap == nil ? [.gentler, .standard] : PlanIntensity.allCases
+        return defaultQualityCap == nil && planner == .classic ? [.gentler, .standard] : PlanIntensity.allCases
     }
 
     /// The plan with the runner's choices; one the plan doesn't offer changes nothing.
