@@ -47,7 +47,8 @@ struct PlanRow {
     private static let cycles = cycleTables.mapValues { $0.split(separator: ";").compactMap { row(String($0)) } }
 
     static func minutes(_ row: PlanRow, _ config: PlanConfiguration) -> Int {
-        let usual = Double(PlanCurve.usualDays(config))
+        // Beginner maintenance and Short Runs are written for three days.
+        let usual = config.distance == 0 && !config.isVO2Max ? Double(max(3, PlanCurve.usualDays(config))) : Double(PlanCurve.usualDays(config))
         return PlanCurve.round5(Double(row.minutes) * (0.4 + 0.6 * Double(config.trainingDays.count) / usual))
     }
 

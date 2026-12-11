@@ -214,7 +214,7 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
     override func buildWeek(week generated: Int) {
         let week = max(0, generated - weeksToTrim)   // dropped weeks are never shown
         if let cycle {
-            workoutsByWeek[generated] = distinct(written(cycle[min(generated, cycle.count - 1)], progress: 1))
+            workoutsByWeek[generated] = distinct(written(cycle[min(week, cycle.count - 1)], progress: 1))
         } else if generated == actualWeeksToGenerate - 1 {
             workoutsByWeek[generated] = distinct(raceWeek())
         } else if let rows, week < rows.count {

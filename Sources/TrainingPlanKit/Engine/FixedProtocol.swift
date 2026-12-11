@@ -171,13 +171,13 @@ extension FixedProtocol {
     static let couchTo5K116 = FixedProtocol(key: "couch_to_5k_116", idBase: 73_000, weeks: [
         week(.runWalk(reps: 8, run: 60, walk: 90)),
         [.runWalk(reps: 6, run: 90, walk: 120), .runWalk(reps: 6, run: 90, walk: 120), .runWalk(reps: 7, run: 90, walk: 120)],
-        [.mixed([90, 90, 180, 180, 90, 90, 180]), .mixed([90, 90, 180, 180, 90, 90, 180]), .runWalk(reps: 4, run: 180, walk: 120)],
-        [.runWalk(reps: 4, run: 180, walk: 90), .mixed([180, 90, 240, 150, 180, 90, 240]), .mixed([180, 90, 300, 150, 180, 90, 300])],
-        [.runWalk(reps: 3, run: 300, walk: 180), .runWalk(reps: 3, run: 360, walk: 150), .runWalk(reps: 2, run: 480, walk: 180)],
-        [.runWalk(reps: 2, run: 600, walk: 180), .runWalk(reps: 2, run: 720, walk: 120), .run(minutes: 15)],
-        [.run(minutes: 18), .run(minutes: 20), .run(minutes: 22)],
-        [.run(minutes: 22), .run(minutes: 25), .run(minutes: 25)],
-        [.run(minutes: 25), .run(minutes: 28), .run(minutes: 30)],
+        [.runWalk(reps: 5, run: 120, walk: 90), .runWalk(reps: 6, run: 120, walk: 90), .runWalk(reps: 4, run: 180, walk: 120)],
+        [.runWalk(reps: 4, run: 180, walk: 90), .runWalk(reps: 5, run: 180, walk: 90), .runWalk(reps: 4, run: 240, walk: 120)],
+        [.runWalk(reps: 4, run: 240, walk: 90), .runWalk(reps: 3, run: 300, walk: 120), .runWalk(reps: 3, run: 360, walk: 120)],
+        [.runWalk(reps: 3, run: 360, walk: 90), .runWalk(reps: 2, run: 480, walk: 120), .runWalk(reps: 2, run: 600, walk: 150)],
+        [.runWalk(reps: 2, run: 600, walk: 90), .runWalk(reps: 2, run: 720, walk: 120), .run(minutes: 16)],
+        [.run(minutes: 20), .runWalk(reps: 2, run: 600, walk: 60), .run(minutes: 23)],
+        [.run(minutes: 26), .run(minutes: 20), .run(minutes: 30)],
     ])
 
     static let walkToRun116 = FixedProtocol(key: "walk_to_run_116", idBase: 74_000, weeks: [
