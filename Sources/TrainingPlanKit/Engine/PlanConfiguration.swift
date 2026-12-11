@@ -103,6 +103,9 @@ public struct PlanConfiguration {
     /// What an earlier block of the same season built up to: minutes of its fullest week and of
     /// its longest run. The curve planner starts from there instead of from scratch.
     public var carried: (week: Int, longRun: Int)? = nil
+    /// What the runner runs now: minutes in a usual week, and their longest run. A 1.16 race plan
+    /// starts from there. nil = the plan's own first week.
+    public var currentRunning: (week: Int, longRun: Int)? = nil
     /// Weekly minutes relative to the full plan; the accessible tier runs a little less.
     public var volumeScale: Double = 1
     /// A plan written out week by week (Walk to Run, 5K to 10K, Return to Running):

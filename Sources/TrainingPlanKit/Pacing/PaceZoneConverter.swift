@@ -343,7 +343,8 @@ public struct PaceZoneConverter {
                         roundToFive = false
                         newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
-                        // Interval pace for the runner's fitness; short reps a little quicker. The anchor
+                        // Interval pace for the runner's fitness; short reps a little quicker, two-minute
+                        // ones not for a slow runner. The anchor
                         // takes about half of the gain hoped for.
                         roundToFive = false
                         let seconds = interval.duration
@@ -353,7 +354,7 @@ public struct PaceZoneConverter {
                                 - (raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true ? 0.012 : 0.008) * progressionFactor
                         } else {
                             let pace = trainingRatios(speedPace).interval
-                            relative = (seconds <= 60 ? min(0.955, pace - 0.02) : seconds <= 120 ? pace - 0.01 : pace) - 0.004 * progressionFactor
+                            relative = (seconds <= 60 ? min(0.955, pace - 0.02) : seconds <= 120 && speedPace < 330 ? pace - 0.01 : pace) - 0.004 * progressionFactor
                         }
                         newTarget = .paceTarget(basePace: speedPace, relative: relative)
                     } else {

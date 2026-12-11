@@ -1073,7 +1073,7 @@ if mode == "json" {
                 "phase": phase.displayName(isMaintenance: c.config.distance == 0),
                 "weekInPhase": weekInPhase + 1,
                 "phaseLength": phaseLength(phase, base: baseDur, speed: speedDur, peak: peakDur, taper: taperDur),
-                "deload": c.config.planner == .curve && c.config.distance > 0 && !c.config.isVO2Max && !c.config.isCouchTo5K ? deloads.contains(week) || tapers.contains(week) : targets.isDeloading,
+                "deload": c.config.planner == .curve && !c.config.isCouchTo5K ? deloads.contains(week) || tapers.contains(week) : targets.isDeloading,
                 "totalLoad": ws.reduce(0) { $0 + Int($1.workout.trainingLoad) },
                 "totalMinutes": ws.reduce(0) { $0 + Int($1.workout.duration) } / 60,
                 "workouts": workoutsData,

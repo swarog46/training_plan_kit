@@ -22,7 +22,12 @@ struct PlanRow {
     /// The weeks before race week for a plan of this many weeks. A season's later blocks start
     /// from carried fitness and stay with the curve.
     static func plan(_ config: PlanConfiguration, weeks: Int) -> [PlanRow]? {
-        guard let rows = written(config, weeks: weeks) else { return nil }
+        guard var rows = written(config, weeks: weeks) else { return nil }
+        if let now = config.currentRunning, let first = rows.first {
+            // The rows are for the plan's usual days.
+            let scale = Double(minutes(first, config)) / Double(max(1, first.minutes))
+            rows = started(rows, week: Double(now.week) / max(0.3, scale), long: Double(now.longRun))
+        }
         guard config.maxQualitySessions == .max else { return rows }
         // Harder: an extra rep in the hard sessions and a little more running, up to the taper.
         let peak = rows.lastIndex { row in row.minutes == rows.map(\.minutes).max() } ?? 0
@@ -40,14 +45,82 @@ struct PlanRow {
             while rows.count > weeks - 1 { rows.remove(at: (rows.firstIndex(where: \.recovery) ?? 9) > 3 ? 1 : spare(rows)) }
             return rows
         }
-        // Longer than any: the opening block repeats, after its first week or two when a whole
-        // one does not fit. A plan never opens with a recovery week.
-        guard var rows = plans[longest] else { return nil }
-        let block = Array(rows.prefix((rows.firstIndex(where: \.recovery) ?? 3) + 1))
-        while rows.count + block.count <= weeks - 1 { rows.insert(contentsOf: block, at: 0) }
-        let left = weeks - 1 - rows.count
-        if left >= 3 { rows.insert(contentsOf: block.prefix(left - 1) + block.suffix(1), at: 0) } else { rows.insert(contentsOf: block.prefix(left), at: 0) }
-        return rows
+        // Longer than any: easy base weeks first, building up to the longest plan's own start.
+        guard let rows = plans[longest] else { return nil }
+        return base(weeks - 1 - rows.count, before: rows) + rows
+    }
+
+    /// Weeks of base building before a plan: from a little under its first week up to it, one
+    /// hard session a week that changes from week to week, and every fourth week easy.
+    private static func base(_ count: Int, before rows: [PlanRow]) -> [PlanRow] {
+        guard let first = rows.first, count > 0 else { return [] }
+        // The plan's own first session of each kind is what the base builds up to.
+        let sessions = [Kind.hills, .threshold, .intervals].compactMap { kind in
+            rows.lazy.filter { !$0.recovery }.flatMap(\.hard).first { $0.kind == kind }
+        }
+        let opening = count >= 4 ? 0.88 : 0.95
+        var hardWeeks = 0
+        return (0..<count).map { week in
+            let done = Double(week) / Double(count)
+            let share = opening + (1 - opening) * done
+            // Counting back from the plan's start, whose own first recovery week comes later.
+            let recovery = week >= 2 && (count - week) % 4 == 1
+            var row = PlanRow(minutes: PlanCurve.round5(Double(first.minutes) * share * (recovery ? 0.82 : 1)),
+                              long: PlanCurve.round5(Double(first.long) * share * (recovery ? 0.85 : 1)), longFast: nil, hard: [], recovery: recovery)
+            // The first week or two are all easy, then hills, threshold and so on in turn.
+            if !recovery, !sessions.isEmpty, week > 0 || count < 3 {
+                let session = sessions[hardWeeks % sessions.count]
+                hardWeeks += 1
+                let reps = session.reps <= 2 ? session.reps : max(2, Int((Double(session.reps) * (0.6 + 0.4 * done)).rounded()))
+                row.hard = [Reps(kind: session.kind, reps: reps, minutes: session.minutes)]
+            }
+            return row
+        }
+    }
+
+    /// The plan started from what the runner runs now. Someone running less builds up to it by a
+    /// tenth a week, and never past it; someone running more keeps part of what they have.
+    private static func started(_ rows: [PlanRow], week now: Double, long: Double) -> [PlanRow] {
+        guard let first = rows.first, now > 0 else { return rows }
+        let peak = rows.indices.max { rows[$0].minutes < rows[$1].minutes } ?? 0
+        let ratio = now / Double(first.minutes)
+        guard ratio < 0.9 || ratio > 1.1 else { return rows }
+        func less(_ r: Reps, _ share: Double) -> Reps {
+            Reps(kind: r.kind, reps: max(min(2, r.reps), Int((Double(r.reps) * share).rounded())), minutes: r.reps == 1 ? max(8, (r.minutes * share).rounded()) : r.minutes)
+        }
+        if ratio < 1 {
+            var level = max(now * 1.1, Double(first.minutes) * 0.4)
+            var longest = max(min(long * 1.1, Double(first.long)), Double(first.long) * 0.4)
+            let fullest = Double(rows[peak].minutes)
+            var reached = 0.0
+            return rows.enumerated().map { week, row in
+                var row = row
+                let planned = Double(row.minutes)
+                // The taper is a taper from what was reached.
+                if week > peak { level = min(level, reached * planned / fullest) }
+                row.minutes = min(row.minutes, Int(level * (row.recovery ? 0.82 : 1)))
+                row.long = min(row.long, Int(longest * (row.recovery ? 0.85 : 1)))
+                let share = Double(row.minutes) / planned
+                if share < 0.95 {
+                    row.hard = row.hard.map { less($0, share) }
+                    if share < 0.7 { row.hard = Array(row.hard.prefix(1)) }
+                    row.longFast = share < 0.7 ? nil : row.longFast.map { less($0, share) }
+                }
+                reached = max(reached, Double(row.minutes))
+                if !row.recovery, week < peak { level = min(level * 1.1, max(planned, level)); longest *= 1.12 }
+                return row
+            }
+        }
+        // A third of the difference is left at the peak and after it.
+        let more = min(ratio, 1.4) - 1
+        let longest = rows.map(\.long).max() ?? first.long
+        return rows.enumerated().map { week, row in
+            var row = row
+            let left = peak == 0 ? 1.0 / 3 : 1 - 2.0 / 3 * min(1, Double(week) / Double(peak))
+            row.minutes = Int(Double(row.minutes) * (1 + more * left))
+            if week < peak, !row.recovery { row.long = max(row.long, Int(min(long, Double(longest) * 0.85, Double(row.minutes) * 0.4))) }
+            return row
+        }
     }
 
     /// The longest stretch without a recovery week, the later of two equal ones. The last two
