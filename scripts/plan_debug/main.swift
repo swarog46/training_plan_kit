@@ -1104,9 +1104,18 @@ if mode == "pacejson" {
         let level: RunnerLevel = p[0] == "beg" ? .beginner : p[0] == "int" ? .intermediate : p[0] == "cmp" ? .competitive : .advanced
         let meters = Int(p[1])!, weeks = Int(p[2])!, now = VDOT(value: Double(p[3])!)
         var c = PlanConfiguration.raceConfig(level: level, distanceMeters: meters)
-        // raceConfig has no Pro: the app sells Pro for the half and the marathon only.
+        // As the app does: raceConfig knows neither Pro nor the 15K, 10 mile, 30K and 50K.
         let pro = level == .competitive
-        if pro { c = meters > 30000 ? .competitive42Default : .competitive21Default }
+        if pro { c = meters > 30000 ? .competitive42Default : meters > 12500 ? .competitive21Default : meters > 7500 ? .competitive10Default : .competitive5Default }
+        else {
+            switch meters {
+            case 15000: c = level == .beginner ? .beginner15Default : level == .intermediate ? .intermediate15Default : .advanced15Default
+            case 16093: c = level == .beginner ? .beginner10MiDefault : level == .intermediate ? .intermediate10MiDefault : .advanced10MiDefault
+            case 30000: c = level == .advanced ? .advanced30Default : .intermediate30Default
+            case 50000: c = level == .advanced ? .advanced50Default : .intermediate50Default
+            default: break
+            }
+        }
         c.planner = planner
         let start = cal.date(from: DateComponents(year: 2027, month: 1, day: 4))!
         let race = cal.date(byAdding: .day, value: weeks * 7 - 1, to: start)!
