@@ -1121,10 +1121,7 @@ if mode == "pacejson" {
         let race = cal.date(byAdding: .day, value: weeks * 7 - 1, to: start)!
         if !c.trainingDays.contains(0) { c.trainingDays = Array(c.trainingDays.sorted().dropLast()) + [0] }
         c.longestWorkoutDay = 0
-        let mi: [Double] = meters < 7500 ? [15, 25, 35] : meters < 15000 ? [20, 35, 45] : meters < 30000 ? [25, 40, 50] : [30, 45, 55]
-        let l = level == .beginner ? 0 : level == .intermediate ? 1 : 2
-        let ceiling = VDOT.adaptationCeiling(baseCap: [8.0, 9, 10][l], current: now)
-        let full = now.projected(afterWeeks: weeks, perWeek: (0.005 * mi[l] + 0.04 * Double(l + 1)) * VDOT.newnessBoost(current: now), adaptationCeiling: ceiling)
+        let full = PlanGain.fitness(after: weeks, level: level, distanceMeters: meters, current: now)
         // PROJ=0.5 halves the predicted gain.
         let gain = Double(ProcessInfo.processInfo.environment["PROJ"] ?? "1")!
         let end = VDOT(value: now.value + (full.value - now.value) * gain)
