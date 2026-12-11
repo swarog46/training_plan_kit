@@ -1321,13 +1321,13 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
     
     var totalWeeks = Int(max(1, ceil(Double(days) / 7)))
 
-    // A curve plan trains in weeks from Monday and gives its race week the seven days before the
-    // race, whatever weekday that is. A race early in a week (Monday to Wednesday) takes the
+    // A curve plan trains in weeks from Monday and gives its race week the seven days that end
+    // on race day, whatever weekday that is. A race early in a week (Monday to Wednesday) takes the
     // week before as its race week.
     let sevenDays = config.planner == .curve && config.writtenProtocol == nil && config.distance > 0 && !config.isVO2Max && config.carried == nil
     func monday(_ date: Date) -> Date { calendar.date(byAdding: .day, value: -((calendar.component(.weekday, from: date) + 5) % 7), to: date)! }
     let firstMonday = monday(normalizedStartDate)
-    let raceWeekStart = calendar.date(byAdding: .day, value: -7, to: normalizedRaceDate)!
+    let raceWeekStart = calendar.date(byAdding: .day, value: -6, to: normalizedRaceDate)!
     if sevenDays {
         let weeks = (calendar.dateComponents([.day], from: firstMonday, to: monday(normalizedRaceDate)).day ?? 0) / 7 + 1
         let raceWeekday = (calendar.component(.weekday, from: normalizedRaceDate) + 5) % 7   // 0 = Monday
@@ -1517,6 +1517,14 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
             assignedWorkouts.append((workout: workoutTuple.workout, dayOfWeek: day))
         }
         
+        // The last long run before race week, when its day is already in race week: the last day before.
+        if sevenDays, weekIndex == totalWeeks - 2, let long = assignedWorkouts.firstIndex(where: { $0.dayOfWeek == config.longestWorkoutDay }) {
+            func date(_ index: Int) -> Date { getDateForWeekday(weekStartDate: weekStartDate, weekdayIndex: assignedWorkouts[index].dayOfWeek) ?? weekStartDate }
+            if date(long) >= raceWeekStart, let last = assignedWorkouts.indices.filter({ date($0) < raceWeekStart }).max(by: { date($0) < date($1) }) {
+                assignedWorkouts[last].workout = assignedWorkouts[long].workout
+            }
+        }
+
         // Create events
         for (workout, dayOfWeek) in assignedWorkouts {
             let isRaceWeek = sevenDays && weekIndex == totalWeeks - 1

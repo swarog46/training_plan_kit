@@ -106,4 +106,19 @@ final class PlanRebuildTests: XCTestCase {
             }
         }
     }
+
+    /// Whatever weekday the race is on, the week before race week keeps its long run, and the
+    /// six days before the race have none.
+    func testTheLastLongRunIsKept() {
+        for (level, meters, weeks) in [(RunnerLevel.beginner, 21097, 14), (.intermediate, 42195, 17), (.advanced, 10000, 11)] {
+            for weekday in 0..<7 {
+                let c = race(level, meters), raceDay = day(weeks * 7 - 1 - weekday)
+                let e = createMarathonPlanV3(startDate: start, raceDate: raceDay, from: catalog, planId: UUID(), config: c)
+                func before(_ x: WorkoutEvent) -> Int { cal.dateComponents([.day], from: cal.startOfDay(for: x.date), to: raceDay).day! }
+                let long = e.filter { $0.workout.subtype.isLongRun && $0.workout.type != .race }.map(before).min() ?? 99
+                XCTAssertTrue((7...12).contains(long), "\(meters), race \(weekday) days before Sunday: last long run \(long) days out")
+                XCTAssertGreaterThanOrEqual(e.filter { (1...6).contains(before($0)) }.count, c.trainingDays.count - 2, "\(meters) \(weekday): race week has runs")
+            }
+        }
+    }
 }
