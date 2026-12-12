@@ -342,7 +342,8 @@ public struct PaceZoneConverter {
                     // 5K-effort reps and hills are today's 5K pace, threshold stays an hour's effort.
                     if subtype == .fivekPace || subtype == .progressiveLong && zone >= 5 {
                         roundToFive = false
-                        newTarget = .paceTarget(basePace: plannedRacePace, relative: 1.0)
+                        // From today's race pace to the goal's over the plan.
+                        newTarget = .paceTarget(basePace: racePace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
                         // Interval pace for the runner's fitness; short reps a little quicker, two-minute
                         // ones not for a slow runner. The anchor
@@ -355,12 +356,12 @@ public struct PaceZoneConverter {
                                 - (raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true ? 0.012 : 0.008) * progressionFactor
                         } else {
                             // A beginner's are close to 5K pace.
-                            let pace = max(isBeginner ? 0.98 : 0, trainingRatios(speedPace).interval)
+                            let pace = max(0.985, trainingRatios(speedPace).interval)
                             relative = (seconds <= 60 ? min(0.955, pace - 0.02) : seconds <= 120 && speedPace < 330 ? pace - 0.01 : pace) - 0.004 * progressionFactor
                         }
-                        // In a 5K plan, no faster than the race hoped for, but for the shortest reps.
+                        // In a 5K plan, no faster than the race pace of the day, but for the shortest reps.
                         let race = raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true && seconds > 60 && !isCompetitive
-                            ? Double(plannedRacePace) / Double(speedPace) : 0
+                            ? Double(racePace) / Double(speedPace) : 0
                         newTarget = .paceTarget(basePace: speedPace, relative: max(relative, min(race, 1)))
                     } else {
                         // An hour's effort.
