@@ -1136,12 +1136,15 @@ if mode == "pacejson" {
         for week in 0..<weeks {
             let from = cal.date(byAdding: .day, value: week * 7, to: start)!, to = cal.date(byAdding: .day, value: 7, to: from)!
             var runs: [[String: Any]] = []
-            for e in events where e.date >= from && e.date < to && e.workout.type != .race {
+            // HR=1: the plan as a heart-rate runner gets it.
+            for e in (ProcessInfo.processInfo.environment["HR"] == "1" ? hr : events) where e.date >= from && e.date < to && e.workout.type != .race {
                 var segments: [[String: Any]] = []
                 for iv in e.workout.intervals {
                     var pace = 0
+                    var zone = 0
                     if case .paceTarget(let b, let r) = iv.target { pace = Int(Double(b) * r) }
-                    segments.append(["role": iv.type.rawValue.lowercased(), "seconds": Int(iv.duration.rounded()), "pace": pace])
+                    if case .heartRateZone(let z) = iv.target { zone = z }
+                    segments.append(["role": iv.type.rawValue.lowercased(), "seconds": Int(iv.duration.rounded()), "pace": pace, "zone": zone, "title": e.workout.title])
                 }
                 var run: [String: Any] = ["minutes": Int(e.workout.duration) / 60, "subtype": e.workout.subtype.rawValue]
                 run["day"] = cal.component(.weekday, from: e.date) - 1
