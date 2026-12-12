@@ -136,3 +136,20 @@ final class FixedProtocolTests: XCTestCase {
         XCTAssertEqual(FixedProtocol.couchTo5K116.order(repeating: [0, 8]), [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8])
     }
 }
+
+final class PlanOptionsTests: XCTestCase {
+    /// Options saved before 1.16 still load, as classic plans.
+    func testOldSavedOptionsLoadAsClassic() throws {
+        let old = try JSONDecoder().decode(PlanOptions.self, from: Data(#"{"intensity":"gentler","extendedRecovery":true}"#.utf8))
+        XCTAssertEqual(old, PlanOptions(intensity: .gentler, extendedRecovery: true))
+        XCTAssertEqual(PlanConfiguration.raceConfig(level: .beginner, distanceMeters: 10000).with(old).planner, .classic)
+    }
+
+    func testCurveOptionsCarryPlannerAndCurrentRunning() throws {
+        let options = PlanOptions(curve: true, currentWeek: 60, currentLongRun: 30)
+        let back = try JSONDecoder().decode(PlanOptions.self, from: JSONEncoder().encode(options))
+        let config = PlanConfiguration.raceConfig(level: .beginner, distanceMeters: 10000).with(back)
+        XCTAssertEqual(config.planner, .curve)
+        XCTAssertEqual(config.currentRunning?.week, 60)
+    }
+}

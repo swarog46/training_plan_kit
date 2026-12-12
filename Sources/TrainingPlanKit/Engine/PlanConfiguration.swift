@@ -360,10 +360,28 @@ public enum PlanIntensity: String, Codable, CaseIterable {
 public struct PlanOptions: Codable, Equatable {
     public var intensity: PlanIntensity
     public var extendedRecovery: Bool
+    /// Made by the 1.16 planner. Plans saved before it decode as false and stay classic.
+    public var curve: Bool
+    /// What the runner ran when the plan was made: minutes a week and the longest run.
+    public var currentWeek: Int?
+    public var currentLongRun: Int?
 
-    public init(intensity: PlanIntensity = .standard, extendedRecovery: Bool = false) {
+    public init(intensity: PlanIntensity = .standard, extendedRecovery: Bool = false, curve: Bool = false,
+                currentWeek: Int? = nil, currentLongRun: Int? = nil) {
         self.intensity = intensity
         self.extendedRecovery = extendedRecovery
+        self.curve = curve
+        self.currentWeek = currentWeek
+        self.currentLongRun = currentLongRun
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        intensity = try c.decode(PlanIntensity.self, forKey: .intensity)
+        extendedRecovery = try c.decode(Bool.self, forKey: .extendedRecovery)
+        curve = try c.decodeIfPresent(Bool.self, forKey: .curve) ?? false
+        currentWeek = try c.decodeIfPresent(Int.self, forKey: .currentWeek)
+        currentLongRun = try c.decodeIfPresent(Int.self, forKey: .currentLongRun)
     }
 }
 
@@ -390,6 +408,10 @@ public extension PlanConfiguration {
     /// The plan with the runner's choices; one the plan doesn't offer changes nothing.
     func with(_ options: PlanOptions) -> PlanConfiguration {
         var config = self
+        if options.curve {
+            config.planner = .curve
+            if let week = options.currentWeek, let long = options.currentLongRun, week > 0 { config.currentRunning = (week, long) }
+        }
         config.extendedRecovery = options.extendedRecovery && offersExtendedRecovery
         return config.with(options.intensity)
     }
