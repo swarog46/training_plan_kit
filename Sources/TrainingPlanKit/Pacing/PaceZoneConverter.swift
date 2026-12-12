@@ -317,6 +317,9 @@ public struct PaceZoneConverter {
         // rungs), never a slower rehearsal pace. Without end anchors (Pro,
         // legacy) this equals racePace, so goal-locked plans are unchanged.
         let plannedRacePace = racePaceFinal ?? racePace
+        // racePace closes the gap to the goal over the whole plan; this closes it by 60%.
+        let soonGoal = max(Int(Double(racePace) * 0.975), plannedRacePace + Int((Double(racePace - plannedRacePace)
+            * max(0, 1 - progressionFactor / 0.6) / max(0.05, 1 - progressionFactor)).rounded()))
         var newTarget: TargetRange
         var roundToFive = true   // quantize pace to 5s; OFF for Z3 (exact goal pace)
         // Easy/recovery (Z1/Z2) anchored to race: the multiplier is already floored
@@ -342,8 +345,8 @@ public struct PaceZoneConverter {
                     // 5K-effort reps and hills are today's 5K pace, threshold stays an hour's effort.
                     if subtype == .fivekPace || subtype == .progressiveLong && zone >= 5 {
                         roundToFive = false
-                        // From today's race pace to the goal's over the plan.
-                        newTarget = .paceTarget(basePace: racePace, relative: 1.0)
+                        // From today's race pace to the goal's by about 60% of the plan.
+                        newTarget = .paceTarget(basePace: soonGoal, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
                         // Interval pace for the runner's fitness; short reps a little quicker, two-minute
                         // ones not for a slow runner. The anchor
@@ -361,7 +364,7 @@ public struct PaceZoneConverter {
                         }
                         // In a 5K plan, no faster than the race pace of the day, but for the shortest reps.
                         let race = raceDistanceMeters.map { $0 > 0 && $0 < 7500 } == true && seconds > 60 && !isCompetitive
-                            ? Double(racePace) / Double(speedPace) : 0
+                            ? Double(soonGoal) / Double(speedPace) : 0
                         newTarget = .paceTarget(basePace: speedPace, relative: max(relative, min(race, 1)))
                     } else {
                         // An hour's effort.

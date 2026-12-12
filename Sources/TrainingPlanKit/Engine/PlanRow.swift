@@ -61,6 +61,8 @@ struct PlanRow {
             rows.lazy.filter { !$0.recovery }.flatMap(\.hard).first { $0.kind == kind }
         } + [Reps(kind: .fartlek, reps: 8, minutes: 1)]
         let opening = count >= 4 ? 0.88 : 0.95
+        // A plan that starts with easy weeks (a beginner's) gets easy first weeks here too.
+        let gentle = rows.prefix(2).allSatisfy(\.hard.isEmpty)
         var hardWeeks = 0
         return (0..<count).map { week in
             let done = Double(week) / Double(count)
@@ -70,7 +72,7 @@ struct PlanRow {
             var row = PlanRow(minutes: PlanCurve.round5(Double(first.minutes) * share * (recovery ? 0.82 : 1)),
                               long: PlanCurve.round5(Double(first.long) * share * (recovery ? 0.85 : 1)), longFast: nil, hard: [], recovery: recovery)
             // The first week or two are all easy, then hills, threshold and so on in turn.
-            if !recovery, !sessions.isEmpty, week > 0 || count < 3 {
+            if !recovery, !sessions.isEmpty, gentle ? week > 1 : week > 0 || count < 3 {
                 let session = sessions[hardWeeks % sessions.count]
                 hardWeeks += 1
                 let reps = session.reps <= 2 ? session.reps : max(2, Int((Double(session.reps) * (0.6 + 0.4 * done)).rounded()))
