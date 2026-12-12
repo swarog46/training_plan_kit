@@ -111,6 +111,8 @@ public struct PlanConfiguration {
     /// A plan written out week by week (Walk to Run, 5K to 10K, Return to Running):
     /// routed to ProtocolPlanGenerator, with no deloads, caps or selection.
     public var fixedProtocol: FixedProtocol? = nil
+    /// Protocol weeks (0-based) the runner chose to do twice; the plan grows a week for each.
+    public var repeatedWeeks: [Int] = []
 
     /// Quality sessions (by key) the runner did in an earlier block of the same kind. After
     /// selection each gives way to a twin, so a second block isn't a copy of the first.

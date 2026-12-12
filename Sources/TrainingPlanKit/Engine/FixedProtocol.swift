@@ -38,18 +38,21 @@ public enum ProtocolSession: Equatable {
         }
     }
 
-    func workout(id: Int64, key: String) -> Workout {
+    /// `byFeel`: runs carry no heart-rate target. A new runner's heart rate is past zone 2 at
+    /// any jog, so the watch would only ever say slow down.
+    func workout(id: Int64, key: String, byFeel: Bool = false) -> Workout {
+        let run = { (seconds: Double) in byFeel ? Part.walk(.work, seconds) : Part.run(seconds) }
         var parts = [Part.walk(.warmup, Self.walkBefore)]
         switch self {
-        case .runWalk(let reps, let run, let walk):
+        case .runWalk(let reps, let seconds, let walk):
             for rep in 0..<reps {
-                parts.append(.run(Double(run)))
+                parts.append(run(Double(seconds)))
                 if rep < reps - 1 { parts.append(.walk(.rest, Double(walk))) }
             }
         case .run(let minutes):
-            parts.append(.run(Double(minutes * 60)))
+            parts.append(run(Double(minutes * 60)))
         case .mixed(let seconds):
-            for (n, length) in seconds.enumerated() { parts.append(n % 2 == 0 ? .run(Double(length)) : .walk(.rest, Double(length))) }
+            for (n, length) in seconds.enumerated() { parts.append(n % 2 == 0 ? run(Double(length)) : .walk(.rest, Double(length))) }
         }
         parts.append(.walk(.cooldown, Self.walkAfter))
 
@@ -61,8 +64,8 @@ public enum ProtocolSession: Equatable {
         let walked = total - runSeconds
         let isContinuous = { if case .run = self { return true } else { return false } }()
         return Workout(id: id, title: title,
-                       type: isContinuous ? .easyRun : .intervalRun, subtype: isContinuous ? .easy : .intervals,
-                       trainingType: .timeBased, targetType: .heartRate,
+                       type: isContinuous ? .easyRun : .intervalRun, subtype: isContinuous || byFeel ? .easy : .intervals,
+                       trainingType: .timeBased, targetType: byFeel ? .noTarget : .heartRate,
                        duration: Int64(total), distance: 0, key: key,
                        // The catalog's Couch-to-5K load: easy running 2.2 a second, walking 0.8.
                        trainingLoad: Int64((runSeconds * 2.2 + walked * 0.8).rounded()),
@@ -96,11 +99,16 @@ public struct FixedProtocol: Equatable {
     let idBase: Int64
     public let weeks: [[ProtocolSession]]
 
-    /// The sessions of a week (0-based) as workouts.
+    /// The sessions of a week (0-based) as workouts. The 1.16 versions run by feel.
     func workouts(week: Int) -> [Workout] {
         weeks[week].enumerated().map { day, session in
-            session.workout(id: idBase + Int64(week * 10 + day), key: "\(key)_w\(week + 1)d\(day + 1)")
+            session.workout(id: idBase + Int64(week * 10 + day), key: "\(key)_w\(week + 1)d\(day + 1)", byFeel: key.hasSuffix("_116"))
         }
+    }
+
+    /// Its weeks in order with each of `repeated` (0-based) done twice: "repeat this week".
+    func order(repeating repeated: [Int]) -> [Int] {
+        weeks.indices.flatMap { repeated.contains($0) ? [$0, $0] : [$0] }
     }
 
     /// Brisk walking with short jogs, for a runner who can't yet start Couch to 5K: six weeks
@@ -160,8 +168,9 @@ public struct FixedProtocol: Equatable {
 final class ProtocolPlanGenerator: PlanGeneratorV3 {
     override func buildWeek(week: Int) {
         guard let plan = config.writtenProtocol else { return }
-        let offset = max(0, plan.weeks.count - actualWeeksToGenerate)
-        let index = min(week + offset, plan.weeks.count - 1)
+        let order = plan.order(repeating: config.repeatedWeeks)
+        let offset = max(0, order.count - actualWeeksToGenerate)
+        let index = order[min(week + offset, order.count - 1)]
         workoutsByWeek[week] = plan.workouts(week: index).prefix(config.trainingDays.count).map { ("protocol", $0) }
     }
 }
