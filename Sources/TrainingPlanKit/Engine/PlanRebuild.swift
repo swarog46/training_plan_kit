@@ -222,10 +222,17 @@ extension Workout {
         guard intervals.count > 1 else { return rescaledV3(self, toSeconds: Int64(goal * 60)) }
         if subtype.isLongRun { return rescaledV3(asPlainLongRun, toSeconds: Int64(goal * 60)) }
         var out = self
-        for _ in 0..<3 where out.minutes > goal && out.intervals.filter({ $0.type == .work }).count >= 3 && subtype.qualityRank != nil { out = out.withFewerReps }
+        let curve = key.hasPrefix("p116.")
+        for _ in 0..<(curve ? 6 : 3) where out.minutes > goal && out.intervals.filter({ $0.type == .work }).count >= 3 && subtype.qualityRank != nil { out = out.withFewerReps }
         if out.minutes <= goal { return out }
         let opening = (out.intervals.first?.duration ?? 0) + Double(goal * 60) - Double(out.duration)
-        if key.hasPrefix("p116."), opening >= 480 { return rescaledV3(out, toSeconds: Int64(goal * 60)) }
+        if curve, opening >= 480 { return rescaledV3(out, toSeconds: Int64(goal * 60)) }
+        // A hard session on the way back stays hard, lighter: two reps or more, eight minutes'
+        // warm-up, and up to a third over its share rather than a week without one.
+        if curve, subtype.qualityRank != nil, let first = out.intervals.first, first.duration > 480 {
+            let trimmed = max(Double(goal * 60), Double(out.duration) - (first.duration - 480))
+            if trimmed <= Double(goal * 60) * 4 / 3 { return rescaledV3(out, toSeconds: Int64(trimmed)) }
+        }
         return rescaledV3(asEasyRun, toSeconds: Int64(min(goal, asEasyRun.minutes) * 60))
     }
 }
