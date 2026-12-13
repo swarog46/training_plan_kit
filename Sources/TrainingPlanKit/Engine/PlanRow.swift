@@ -44,7 +44,11 @@ struct PlanRow {
         if let next = plans.keys.filter({ $0 > weeks }).min(), var rows = plans[next] {
             // Between two lengths: the longer plan without its second week, or a later one when
             // that would bring its first recovery week too early.
-            while rows.count > weeks - 1 { rows.remove(at: (rows.firstIndex(where: \.recovery) ?? 9) > 3 ? 1 : spare(rows)) }
+            // A beginner's plan keeps its two easy opening weeks.
+            let gentle = rows.prefix(2).allSatisfy(\.hard.isEmpty)
+            while rows.count > weeks - 1 {
+                rows.remove(at: gentle ? max(2, spare(rows)) : (rows.firstIndex(where: \.recovery) ?? 9) > 3 ? 1 : spare(rows))
+            }
             return rows
         }
         // Longer than any: easy base weeks first, building up to the longest plan's own start.
