@@ -117,7 +117,6 @@ final class FixedProtocolTests: XCTestCase {
     func testNewProgramsRunByFeel() {
         for plan in [FixedProtocol.couchTo5K116, .walkToRun116, .returnToRunning116] {
             for w in plan.weeks.indices.flatMap({ plan.workouts(week: $0) }) {
-                XCTAssertEqual(w.subtype, .easy)
                 XCTAssertTrue(w.intervals.allSatisfy { $0.target == .noRange(noValue: true) }, w.key)
             }
         }

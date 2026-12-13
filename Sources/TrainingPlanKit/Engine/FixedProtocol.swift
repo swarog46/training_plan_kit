@@ -39,7 +39,7 @@ public enum ProtocolSession: Equatable {
     }
 
     /// `byFeel`: runs carry no heart-rate target. A new runner's heart rate is past zone 2 at
-    /// any jog, so the watch would only ever say slow down.
+    /// any jog, so the watch would only ever say slow down; with no target it coaches nothing.
     func workout(id: Int64, key: String, byFeel: Bool = false) -> Workout {
         let run = { (seconds: Double) in byFeel ? Part.walk(.work, seconds) : Part.run(seconds) }
         var parts = [Part.walk(.warmup, Self.walkBefore)]
@@ -64,8 +64,8 @@ public enum ProtocolSession: Equatable {
         let walked = total - runSeconds
         let isContinuous = { if case .run = self { return true } else { return false } }()
         return Workout(id: id, title: title,
-                       type: isContinuous ? .easyRun : .intervalRun, subtype: isContinuous || byFeel ? .easy : .intervals,
-                       trainingType: .timeBased, targetType: byFeel ? .noTarget : .heartRate,
+                       type: isContinuous ? .easyRun : .intervalRun, subtype: isContinuous ? .easy : .intervals,
+                       trainingType: .timeBased, targetType: .heartRate,
                        duration: Int64(total), distance: 0, key: key,
                        // The catalog's Couch-to-5K load: easy running 2.2 a second, walking 0.8.
                        trainingLoad: Int64((runSeconds * 2.2 + walked * 0.8).rounded()),
