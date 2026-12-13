@@ -8,4 +8,4 @@
 - 3d4bb2d: PlanOptions.curve/currentWeek/currentLongRun; single plans (incl. C25K, protocols, maintenance) use .curve, seasons stay classic; recent running = last 28 days of HealthKitManager.runningWorkouts; predicted finish + pace anchors use PlanGain for curve plans. Also split a slow type-check in YearRecapStoryView.
 - 44ee742: C25K copy (by feel, walk breaks in the graduation 5K fine, final stage 20-30 min), 9 languages + en-XA.
 - App tests 905/905 pass (2 skipped).
-- Open: "repeat this week" UI (kit has config.repeatedWeeks, not yet in PlanOptions); recalibration paths still use the app's old gain model; demo plan + onboarding maintenance stay classic.
+- Repeat-this-week dropped (Dan, 2026-12-13). Open: recalibration paths still use the app's old gain model; demo plan + onboarding maintenance stay classic.

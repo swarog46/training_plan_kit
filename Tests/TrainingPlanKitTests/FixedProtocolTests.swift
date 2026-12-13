@@ -123,18 +123,6 @@ final class FixedProtocolTests: XCTestCase {
         }
         XCTAssertTrue(FixedProtocol.walkToRun.workouts(week: 0)[0].intervals.contains { $0.target == .heartRateZone(zone: 2) })
     }
-
-    /// "Repeat this week": that week comes twice and the plan is a week longer.
-    func testARepeatedWeekComesTwice() {
-        var config = PlanConfiguration.returnToRunning
-        config.planner = .curve
-        config.repeatedWeeks = [1]
-        let titles = events(config, weeks: 5).map(\.workout.title)
-        XCTAssertEqual(titles.count, 15)
-        XCTAssertEqual(Array(titles[3..<6]), Array(titles[6..<9]))
-        XCTAssertNotEqual(Array(titles[0..<3]), Array(titles[3..<6]))
-        XCTAssertEqual(FixedProtocol.couchTo5K116.order(repeating: [0, 8]), [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8])
-    }
 }
 
 final class PlanOptionsTests: XCTestCase {

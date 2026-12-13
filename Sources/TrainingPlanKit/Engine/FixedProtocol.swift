@@ -106,11 +106,6 @@ public struct FixedProtocol: Equatable {
         }
     }
 
-    /// Its weeks in order with each of `repeated` (0-based) done twice: "repeat this week".
-    func order(repeating repeated: [Int]) -> [Int] {
-        weeks.indices.flatMap { repeated.contains($0) ? [$0, $0] : [$0] }
-    }
-
     /// Brisk walking with short jogs, for a runner who can't yet start Couch to 5K: six weeks
     /// that end on its first session (8 x 1 min with 90 s walks).
     public static let walkToRun = FixedProtocol(key: "walk_to_run", idBase: 70_000, weeks: [
@@ -168,9 +163,8 @@ public struct FixedProtocol: Equatable {
 final class ProtocolPlanGenerator: PlanGeneratorV3 {
     override func buildWeek(week: Int) {
         guard let plan = config.writtenProtocol else { return }
-        let order = plan.order(repeating: config.repeatedWeeks)
-        let offset = max(0, order.count - actualWeeksToGenerate)
-        let index = order[min(week + offset, order.count - 1)]
+        let offset = max(0, plan.weeks.count - actualWeeksToGenerate)
+        let index = min(week + offset, plan.weeks.count - 1)
         workoutsByWeek[week] = plan.workouts(week: index).prefix(config.trainingDays.count).map { ("protocol", $0) }
     }
 }
