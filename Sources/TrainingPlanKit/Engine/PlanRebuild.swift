@@ -176,7 +176,15 @@ public enum PlanRebuild {
             let limit = base * level * growth
             guard planned > limit else { continue }
             let share = max(0.4, limit / planned)
-            for index in indices { out[index].workout = out[index].workout.cut(to: max(15, Double(out[index].workout.minutes) * share)) }
+            // The long run keeps its place in the week: cut by less, the other runs by more.
+            let long = indices.filter { out[$0].workout.subtype.isLongRun }
+            let longPlanned = long.reduce(0.0) { $0 + Double(out[$1].workout.duration) / 60 }
+            let longShare = longPlanned > 0 && longPlanned < planned ? min(1, share * 1.5) : share
+            let otherShare = longShare == share ? share : max(0.3, (planned * share - longPlanned * longShare) / (planned - longPlanned))
+            for index in indices {
+                let cut = long.contains(index) ? longShare : otherShare
+                out[index].workout = out[index].workout.cut(to: max(15, Double(out[index].workout.minutes) * cut))
+            }
         }
         return out
     }
@@ -219,5 +227,32 @@ extension Workout {
         let opening = (out.intervals.first?.duration ?? 0) + Double(goal * 60) - Double(out.duration)
         if key.hasPrefix("p116."), opening >= 480 { return rescaledV3(out, toSeconds: Int64(goal * 60)) }
         return rescaledV3(asEasyRun, toSeconds: Int64(min(goal, asEasyRun.minutes) * 60))
+    }
+}
+
+extension PlanRebuild {
+    /// The rebuilt weeks after their paces are set. No run outgrows the month before it by more
+    /// than the growth limit, counted from what was really run (`history`) and the weeks back:
+    /// pacing sizes long runs to a distance, and the way back hands over to the plan in a step.
+    public static func held(_ paced: [WorkoutEvent], unpaced: [WorkoutEvent], history: [WorkoutEvent]) -> [WorkoutEvent] {
+        let cal = Calendar.current
+        let planned = Dictionary(unpaced.map { ($0.id, $0.workout.duration) }, uniquingKeysWith: max)
+        var done = history.filter { $0.isCompleted && !$0.isCancelled && $0.workout.type != .race }
+        var out: [WorkoutEvent] = []
+        for var event in paced.sorted(by: { $0.date < $1.date }) {
+            if event.workout.type != .race, !event.workout.isRunWalkPlan {
+                let monthAgo = cal.date(byAdding: .day, value: -30, to: event.date) ?? event.date
+                let longest = done.filter { $0.date >= monthAgo && $0.date < event.date }.map(\.workout.duration).max() ?? 0
+                let cap = runGrowthCap(afterLongest: longest)
+                // From a real run of half an hour (shorter ones can't grow in five-minute steps)...
+                var limit = longest >= 1800 ? cap : .max
+                // ...and never past the unpaced length by more than the month allows.
+                if let before = planned[event.id], event.workout.duration > before { limit = min(limit, max(before, cap)) }
+                if event.workout.duration > limit { event.workout = rescaledV3(event.workout, toSeconds: limit) }
+            }
+            out.append(event)
+            if event.workout.type != .race { done.append(event) }
+        }
+        return out
     }
 }
