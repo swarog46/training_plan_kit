@@ -9,3 +9,4 @@
 - 44ee742: C25K copy (by feel, walk breaks in the graduation 5K fine, final stage 20-30 min), 9 languages + en-XA.
 - App tests 905/905 pass (2 skipped).
 - Repeat-this-week dropped (Dan, 2026-12-13). Open: recalibration paths still use the app's old gain model; demo plan + onboarding maintenance stay classic.
+- 2026-12-13: kit a7031bc+ (run/walk stays subtype intervals, no targets; in-between lengths keep beginner easy weeks; sweep 6-24 all lengths clean except beg half 13w long 100->115, pre-existing). App 29a0460: by-feel labels, Run/walk titles, UI test firstMatch fix; app tests 905 pass; sim checked C25K + beginner 10K. Site: Dataset license CC BY 4.0 (0fa0e00, live).
