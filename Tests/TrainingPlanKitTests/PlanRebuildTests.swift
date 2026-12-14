@@ -102,12 +102,57 @@ final class PlanRebuildTests: XCTestCase {
             let usual = events(c, 16), e = stopped(usual, today: 49, lost: 22)
             let out = PlanRebuild.rebuilt(e, config: c, from: day(49), catalog: catalog, planId: UUID(), keepingStructure: true)
             let before = e.filter { $0.date >= day(49) }, after = out.events.filter { $0.date >= day(49) }
-            XCTAssertEqual(after.map(\.date), before.map(\.date), "\(c.distance): same days")
+            // Same days: a run may go (fewer, not token runs), none is added or moved.
+            XCTAssertTrue(Set(after.map(\.date)).isSubset(of: Set(before.map(\.date))), "\(c.distance): same days")
             XCTAssertEqual(out.endDate, cal.startOfDay(for: usual.last!.date))
-            for (a, b) in zip(after, before) { XCTAssertLessThanOrEqual(a.workout.duration, b.workout.duration) }
+            for a in after { if let b = before.first(where: { $0.id == a.id }) { XCTAssertLessThanOrEqual(a.workout.duration, b.workout.duration) } }
             XCTAssertLessThan(weekly(out.events, from: day(49)).first!, weekly(e, from: day(49)).first!, "\(c.distance): an easier first week")
             let late = { (x: [WorkoutEvent]) in x.filter { $0.date >= self.day(49 + 42) }.map(\.workout.key) }
             XCTAssertEqual(late(after), late(before), "\(c.distance): the plan's own weeks once back")
+        }
+    }
+
+    /// The way back climbs from what it gave the week before (15% a week), keeps the plan's own
+    /// recovery and taper drops, and has no token runs: fewer runs rather than 15-minute jogs.
+    func testTheWayBackClimbsSmoothlyAndKeepsTheTaper() {
+        var all: [(PlanConfiguration, Int, String)] = []
+        for (level, n) in [(RunnerLevel.intermediate, "i"), (.advanced, "a")] {
+            for (m, w) in [(10000, 10), (21097, 14), (42195, 18)] { all.append((race(level, m), w, "\(m) \(n)")) }
+        }
+        all += [(curve(.competitive42Default), 18, "pro 42"), (curve(.advanced50Default), 18, "50K a")]
+        for (c, weeks, name) in all {
+            let usual = events(c, weeks)
+            for keep in [false, true] {
+                for today in stride(from: 35, to: weeks * 7 - 8, by: 7) {
+                    for lost in [16, 31, 45] where lost < today {
+                        let e = stopped(usual, today: today, lost: lost), tag = "\(name) keep \(keep) day \(today) lost \(lost)"
+                        let out = PlanRebuild.rebuilt(e, config: c, from: day(today), catalog: catalog, planId: UUID(), keepingStructure: keep)
+                        let ahead = out.events.filter { $0.date >= day(today) && $0.workout.type != .race }
+                        let byWeek = Dictionary(grouping: ahead) { cal.dateComponents([.day], from: day(today), to: $0.date).day! / 7 }
+                        let total = { (w: Int) in (byWeek[w] ?? []).reduce(0) { $0 + $1.workout.minutes } }
+                        let planned = Dictionary(grouping: usual.filter { $0.date >= day(today) && $0.workout.type != .race }) {
+                            cal.dateComponents([.day], from: day(today), to: $0.date).day! / 7 }.mapValues { $0.reduce(0) { $0 + $1.workout.minutes } }
+                        let last = (byWeek.keys.max() ?? 0)
+                        var top = total(0)
+                        for w in 1...max(1, last) where byWeek[w] != nil && byWeek[w - 1] != nil {
+                            XCTAssertLessThanOrEqual(Double(total(w)), Double(top) * 1.15 + 20, "\(tag) week \(w + 1): \((0...last).map(total))")
+                            if keep, let p = planned[w], let q = planned[w - 1], p < q * 9 / 10, total(w - 1) < q {
+                                // (Five minutes' slack in tiny weeks: runs come in five-minute steps, at least twenty.)
+                                XCTAssertLessThanOrEqual(total(w), total(w - 1) + (total(w - 1) < 90 ? 5 : 0), "\(tag) week \(w + 1) drops in the plan: \((0...last).map(total)) vs \((0...last).map { planned[$0] ?? 0 })")
+                            }
+                            top = max(top, total(w))
+                        }
+                        // A new, shorter plan has its own weeks: at least the taper isn't its biggest week.
+                        if last >= 3 { XCTAssertLessThan(total(last - 1), (0..<(last - 1)).map(total).max()! + 1, "\(tag): taper \((0...last).map(total))") }
+                        for (w, runs) in byWeek where runs.count >= 4 {
+                            for r in runs where !r.workout.subtype.isLongRun && r.workout.subtype.qualityRank == nil
+                                && (e.first { $0.id == r.id }?.workout.minutes ?? 99) >= 20 {
+                                XCTAssertGreaterThanOrEqual(r.workout.minutes, 20, "\(tag) week \(w + 1): \(runs.map(\.workout.minutes))")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

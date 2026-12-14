@@ -164,8 +164,13 @@ public enum PlanRebuild {
         let race = events.last { $0.workout.type == .race }?.date
 
         var out = events
+        var dropped = Set<Int>()
         let trainable = events.indices.filter { events[$0].workout.type != .race && !events[$0].isCancelled && !events[$0].workout.isRunWalkPlan }
-        for (week, indices) in Dictionary(grouping: trainable.filter { events[$0].date >= cut }, by: { days(cut, events[$0].date) / 7 }) {
+        let weeks = Dictionary(grouping: trainable.filter { events[$0].date >= cut }, by: { days(cut, events[$0].date) / 7 })
+        let planned = weeks.mapValues { $0.reduce(0.0) { $0 + Double(events[$1].workout.duration) / 60 } }
+        var given: [Int: Double] = [:]
+        for week in weeks.keys.sorted() {
+            let indices = weeks[week]!
             let isRaceWeek = { (index: Int) in race.map { days(events[index].date, $0) <= 7 } ?? false }
             let growth = pow(ComebackRamp.weeklyGrowth, Double(week))
             for index in indices {
@@ -175,21 +180,59 @@ public enum PlanRebuild {
                 if let longest { workout = workout.cut(to: max(20, longest * level * growth)) }
                 out[index].workout = workout
             }
-            guard let base else { continue }
-            let planned = indices.reduce(0.0) { $0 + Double(out[$1].workout.duration) / 60 }
-            let limit = base * level * growth
-            guard planned > limit else { continue }
-            let share = max(0.4, limit / planned)
-            // The long run keeps its place in the week: cut by less, the other runs by more.
-            let long = indices.filter { out[$0].workout.subtype.isLongRun }
-            let longPlanned = long.reduce(0.0) { $0 + Double(out[$1].workout.duration) / 60 }
-            let longShare = longPlanned > 0 && longPlanned < planned ? min(1, share * 1.5) : share
-            let otherShare = longShare == share ? share : max(0.3, (planned * share - longPlanned * longShare) / (planned - longPlanned))
-            for index in indices {
-                let cut = long.contains(index) ? longShare : otherShare
-                out[index].workout = out[index].workout.cut(to: max(15, Double(out[index].workout.minutes) * cut))
+            // What the week was allowed (its target, not the sum of runs cut to five-minute steps,
+            // or the losses compound): the next weeks grow from it.
+            let asPlanned = indices.reduce(0.0) { $0 + Double(out[$1].workout.duration) / 60 }
+            guard let base else { given[week] = asPlanned; continue }
+            var limit = base * level * growth
+            // Growth from what the way back gave, not from what it allowed: a light week isn't a
+            // licence for a jump.
+            // (At least ten minutes more: runs come in five-minute steps, which eat 15% of a small week.)
+            if let top = given.values.max() { limit = min(limit, max(top * ComebackRamp.weeklyGrowth, top + 10)) }
+            // The week before race week is lighter than the biggest week back, even when the way
+            // back is still climbing (a short plan has no room for its own taper).
+            if let race, week == days(cut, race) / 7 - 1, let top = given.values.max() { limit = min(limit, top * 0.9) }
+            // The plan's own recovery and taper weeks stay lighter than the week before them.
+            if let before = given[week - 1], let p = planned[week], let q = planned[week - 1], p < q * 0.9, before < q * 0.95 {
+                limit = min(limit, before * p / q)
+            }
+            given[week] = min(limit, asPlanned)
+            var kept = indices
+            while true {
+                let total = kept.reduce(0.0) { $0 + Double(out[$1].workout.duration) / 60 }
+                guard total > limit else { break }
+                let share = max(0.4, limit / total)
+                // The long run keeps its place in the week: cut by less, the other runs by more.
+                let long = kept.filter { out[$0].workout.subtype.isLongRun }
+                let longPlanned = long.reduce(0.0) { $0 + Double(out[$1].workout.duration) / 60 }
+                let longShare = longPlanned > 0 && longPlanned < total ? min(1, share * 1.5) : share
+                let otherShare = longShare == share ? share : max(0.3, (total * share - longPlanned * longShare) / (total - longPlanned))
+                // Fewer runs rather than token ones: an easy run that would end under 20 minutes goes.
+                let easy = kept.filter { !long.contains($0) && out[$0].workout.subtype.qualityRank == nil }
+                if kept.count > 3, let shortest = easy.min(by: { out[$0].workout.duration < out[$1].workout.duration }),
+                   Double(out[shortest].workout.minutes) * otherShare < 20 {
+                    kept.removeAll { $0 == shortest }
+                    dropped.insert(shortest)
+                    continue
+                }
+                for index in kept {
+                    let cut = long.contains(index) ? longShare : otherShare
+                    // To the nearest five minutes (cut(to:) rounds down): the week lands on its target.
+                    out[index].workout = out[index].workout.cut(to: max(20, Double(out[index].workout.minutes) * cut + 2.5))
+                }
+                // A hard session may stay a third over its share; still over, the long run gives too.
+                let after = kept.reduce(0.0) { $0 + Double(out[$1].workout.duration) / 60 }
+                if after > limit {
+                    let excess = after - limit
+                    for index in long {
+                        let minutes = Double(out[index].workout.minutes)
+                        out[index].workout = out[index].workout.cut(to: max(20, minutes - excess / Double(long.count)))
+                    }
+                }
+                break
             }
         }
+        out = out.indices.filter { !dropped.contains($0) }.map { out[$0] }
         return out
     }
 
