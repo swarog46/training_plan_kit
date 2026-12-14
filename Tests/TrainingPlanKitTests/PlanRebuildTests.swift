@@ -50,6 +50,10 @@ final class PlanRebuildTests: XCTestCase {
         let report = PlanRebuild.report(e, config: c, today: day(42))
         XCTAssertEqual(report.advice, .rebuild)
         XCTAssertEqual(report.fewerDays?.count, 3)
+        // Two weeks run in full, then a lapse: not a habit.
+        var lapse = events(c, 14)
+        for i in lapse.indices { lapse[i].isCompleted = lapse[i].date < day(28) || cal.isDate(lapse[i].date, inSameDayAs: day(41)) }
+        XCTAssertNil(PlanRebuild.report(lapse, config: c, today: day(42)).fewerDays, "a lapse is not a habit")
         var less = c; less.trainingDays = report.fewerDays!
         let out = PlanRebuild.rebuilt(e, config: less, from: day(42), catalog: catalog, planId: UUID())
         let runs = Dictionary(grouping: out.events.filter { $0.date >= day(42) }) { cal.dateComponents([.day], from: start, to: $0.date).day! / 7 }

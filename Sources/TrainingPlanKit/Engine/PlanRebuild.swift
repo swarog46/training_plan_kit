@@ -63,7 +63,10 @@ public enum PlanRebuild {
         var fewer: [Int]?
         let all = config.trainingDays.count, done = recent.filter(\.isCompleted)
         let weeksRun = Set(done.map { (days($0.date, today) - 1) / 7 }).count
-        if advice != .keep, config.writtenProtocol == nil, all > 2, gap < 14, weeksRun >= 3, Double(done.count) / 4 <= Double(all) - 0.75 {
+        // Short in three weeks of four, not one lapse after full weeks.
+        let weeksShort = Set(missed.map { (days($0.date, today) - 1) / 7 }).count
+        if advice != .keep, config.writtenProtocol == nil, all > 2, gap < 14, weeksRun >= 3, weeksShort >= 3,
+           Double(done.count) / 4 <= Double(all) - 0.75 {
             let count = Dictionary(grouping: done) { cal.component(.weekday, from: $0.date) - 1 }.mapValues(\.count)
             let kept = config.trainingDays.filter { $0 % 7 != config.longestWorkoutDay % 7 }
                 .sorted { (count[$0 % 7] ?? 0, -$0) > (count[$1 % 7] ?? 0, -$1) }.prefix(all - 2)
