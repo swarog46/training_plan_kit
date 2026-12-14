@@ -163,7 +163,17 @@ public enum PlanRebuild {
         let lastRun = done.map(\.date).max()
         let longest = done.filter { run in lastRun.map { days(run.date, $0) <= 28 } ?? false }
             .map { Double($0.workout.minutes) }.max()
-        let base = ComebackRamp.baselineSeconds(past).map { $0 / 60 }
+        // What the runner was doing: their best full week in the month before the last run, not an
+        // average already pulled down by the weeks they were dropping off.
+        var bestWeek = 0.0
+        if let lastRun {
+            for w in 0..<4 {
+                let inWeek = done.filter { (w * 7..<w * 7 + 7).contains(days($0.date, lastRun)) }
+                let minutes: Double = inWeek.reduce(0.0) { $0 + ($1.actualDuration ?? Double($1.workout.duration)) / 60 }
+                bestWeek = max(bestWeek, minutes)
+            }
+        }
+        let base = ComebackRamp.baselineSeconds(past).map { max($0 / 60, bestWeek) }
         let race = events.last { $0.workout.type == .race }?.date
 
         var out = events
