@@ -75,9 +75,10 @@ public enum PlanRebuild {
     // MARK: - The rest of the plan
 
     /// The plan from `cut` on, made again. `config` is the plan's own, with other training days
-    /// when the runner chose to run less often.
+    /// when the runner chose to run less often. `keepingStructure`: the plan's own weeks (already
+    /// paced, say) with only the way back in, never a new, shorter plan.
     public static func rebuilt(_ events: [WorkoutEvent], config: PlanConfiguration, from cut: Date,
-                               catalog: [Workout], planId: UUID) -> Result {
+                               catalog: [Workout], planId: UUID, keepingStructure: Bool = false) -> Result {
         let cal = Calendar.current, cut = cal.startOfDay(for: cut)
         let all = events.sorted { $0.date < $1.date }
         let past = all.filter { $0.date < cut || $0.isCompleted }, future = all.filter { $0.date >= cut && !$0.isCompleted }
@@ -88,7 +89,7 @@ public enum PlanRebuild {
 
         func longest(_ e: [WorkoutEvent]) -> Int { e.filter { $0.workout.type != .race }.map(\.workout.minutes).max() ?? 0 }
         var rest = future
-        if let race = races.last, config.writtenProtocol == nil, !config.isCouchTo5K, races.count == 1, weeksLeft > 3, report.advice == .rebuild {
+        if !keepingStructure, let race = races.last, config.writtenProtocol == nil, !config.isCouchTo5K, races.count == 1, weeksLeft > 3, report.advice == .rebuild {
             // A new, shorter plan to the same race.
             let fresh = createMarathonPlanV3(startDate: cut, raceDate: cal.startOfDay(for: race.date), from: catalog, planId: planId, config: config)
             let shorter = fresh.filter { $0.workout.type != .race && $0.date >= cut && days($0.date, race.date) > 0 } + [race]

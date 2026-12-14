@@ -91,6 +91,22 @@ final class PlanRebuildTests: XCTestCase {
         }
     }
 
+    /// A plan that keeps its own weeks (Pro, a season, a paced plan): same days, same sessions
+    /// later on, only an easier, shorter start.
+    func testKeepingTheStructureOnlyEasesTheStart() {
+        for c in [race(.intermediate, 21097), curve(.competitive42Default), curve(.advanced15Default)] {
+            let usual = events(c, 16), e = stopped(usual, today: 49, lost: 22)
+            let out = PlanRebuild.rebuilt(e, config: c, from: day(49), catalog: catalog, planId: UUID(), keepingStructure: true)
+            let before = e.filter { $0.date >= day(49) }, after = out.events.filter { $0.date >= day(49) }
+            XCTAssertEqual(after.map(\.date), before.map(\.date), "\(c.distance): same days")
+            XCTAssertEqual(out.endDate, cal.startOfDay(for: usual.last!.date))
+            for (a, b) in zip(after, before) { XCTAssertLessThanOrEqual(a.workout.duration, b.workout.duration) }
+            XCTAssertLessThan(weekly(out.events, from: day(49)).first!, weekly(e, from: day(49)).first!, "\(c.distance): an easier first week")
+            let late = { (x: [WorkoutEvent]) in x.filter { $0.date >= self.day(49 + 42) }.map(\.workout.key) }
+            XCTAssertEqual(late(after), late(before), "\(c.distance): the plan's own weeks once back")
+        }
+    }
+
     func testPlansWithoutARacePickUpWhereTheyStopped() {
         for (c, weeks, name) in [(PlanConfiguration.couchTo5K, 9, "c25k"), (.walkToRun, 6, "walk"), (.returnToRunning, 4, "return"),
                                  (.vo2maxIntermediate, 8, "vo2"), (.maintenanceBeginner, 12, "maint"), (.shortRunsAdvanced, 12, "short")] {
