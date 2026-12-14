@@ -159,7 +159,10 @@ struct PlanRow {
             else { rows.remove(at: spare(rows)) }
         }
         if count == 1 { rows = Array(rows.suffix(1)) }
-        return rows.enumerated().map { week, row in
+        // The table's own taper: its last week against its biggest.
+        let taper = (Double(plan.last!.minutes) / Double(max(1, plan.dropLast().map(\.minutes).max() ?? 1)),
+                     Double(plan.last!.long) / Double(max(1, plan.dropLast().map(\.long).max() ?? 1)))
+        var out = rows.enumerated().map { week, row in
             var row = row
             let share = min(1, Double(first.minutes) * (1 + 0.08 * Double(week)) / Double(row.minutes))
             row.minutes = Int(Double(row.minutes) * share)
@@ -169,6 +172,12 @@ struct PlanRow {
             row.longFast = row.longFast.map(less)
             return row
         }
+        // Capped from the first week, the last could end the biggest: it keeps the taper.
+        if out.count >= 3, taper.0 < 1, let peak = out.dropLast().map(\.minutes).max(), let longest = out.dropLast().map(\.long).max() {
+            out[out.count - 1].minutes = min(out[out.count - 1].minutes, PlanCurve.round5(Double(peak) * taper.0))
+            out[out.count - 1].long = min(out[out.count - 1].long, PlanCurve.round5(Double(longest) * min(1, taper.1)))
+        }
+        return out
     }
 
     private var harder: PlanRow {

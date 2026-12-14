@@ -26,6 +26,39 @@ final class SeasonPlanBuilderTests: XCTestCase {
         return (layout, events)
     }
 
+    /// After a race its easy weeks may climb quickly back to the load the runner already carried
+    /// (a reverse taper); past that, training grows by about 15% a week, not in one jump.
+    func testWeeksBuildBackGraduallyAfterARace() {
+        let seasons: [[(String, Int)]] = [
+            [("2027-04-11", 10000), ("2027-06-13", 21097), ("2027-10-10", 42195)],
+            [("2027-04-25", 21097), ("2027-09-26", 42195)],
+            [("2027-03-14", 10000), ("2027-05-09", 10000), ("2027-07-04", 21097)]]
+        for races in seasons {
+            let list = races.map { SeasonRace(date: day($0.0), distanceMeters: $0.1) }
+            let layout = SeasonPlanner.layout(races: list, start: day("2027-01-04"), level: .intermediate)
+            let events = SeasonPlanBuilder.build(layout, level: .intermediate, catalog: catalog, planId: UUID(), config: { block in
+                guard case .build(let i) = block.kind else { var c = self.config(0); c.planner = .curve; return c }
+                var c = self.config(layout.races[i].distanceMeters); c.planner = .curve; return c
+            })
+            let start = day("2027-01-04")
+            let week = { (e: WorkoutEvent) in (self.cal.dateComponents([.day], from: start, to: e.date).day ?? 0) / 7 }
+            let raceWeeks = Set(events.filter { $0.workout.type == .race }.map(week))
+            let totals = Dictionary(grouping: events.filter { $0.workout.type != .race }, by: week).mapValues { $0.reduce(0) { $0 + $1.workout.minutes } }
+            let deload = Set(events.filter(\.isDeloadWeek).map(week))
+            let last = totals.keys.max() ?? 0
+            for w in 1...last where !raceWeeks.contains(w) && !raceWeeks.contains(w - 1) {
+                // Against the last full week: a planned recovery week is no base.
+                let base = deload.contains(w - 1) && w >= 2 ? w - 2 : w - 1
+                guard let now = totals[w], let before = totals[base] else { continue }
+                // The fullest week of the ten before the last race behind this week.
+                let lastRace = raceWeeks.filter { $0 < w }.max()
+                let carried = lastRace.map { r in ((r - 10)..<r).compactMap { totals[$0] }.max() ?? 0 } ?? 0
+                XCTAssertLessThanOrEqual(Double(now), max(Double(before) * 1.2 + 10, Double(carried)),
+                                         "\(races.map(\.1)) week \(w + 1): \(before) to \(now); \((0...last).map { totals[$0] ?? 0 })")
+            }
+        }
+    }
+
     func testTwoTenKsThenMarathon() {
         let races = [SeasonRace(date: day("2027-03-14"), distanceMeters: 10000),
                      SeasonRace(date: day("2027-06-06"), distanceMeters: 10000),

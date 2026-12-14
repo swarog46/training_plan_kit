@@ -1310,6 +1310,12 @@ public func generatePlanV3WithDeloads(config: PlanConfiguration, totalWeeks: Int
 // MARK: - Integration with existing createMarathonPlan
 
 public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts: [Workout], planId: UUID, config: PlanConfiguration) -> [WorkoutEvent] {
+    var config = config
+    // A long-run day off the training days (a stale setting) would add a day: the week's last one takes it.
+    if !config.trainingDays.isEmpty, !config.trainingDays.contains(config.longestWorkoutDay),
+       let last = config.trainingDays.max(by: { ($0 + 6) % 7 < ($1 + 6) % 7 }) {
+        config.longestWorkoutDay = last
+    }
     let calendar = Calendar.current
     let normalizedStartDate = calendar.startOfDay(for: startDate)
     let normalizedRaceDate = calendar.startOfDay(for: raceDate)

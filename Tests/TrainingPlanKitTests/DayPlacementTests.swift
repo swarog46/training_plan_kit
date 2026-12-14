@@ -33,6 +33,17 @@ final class DayPlacementTests: XCTestCase {
         }
     }
 
+    /// A long-run day that isn't a training day (a stale setting) never adds a day: the plan runs on
+    /// its training days only, the long run on the last of them.
+    func testALongRunDayOffTheTrainingDaysAddsNoDay() {
+        var c = PlanConfiguration.raceConfig(level: .intermediate, distanceMeters: 21097)
+        c.planner = .curve; c.trainingDays = [1, 3, 5, 0]; c.longestWorkoutDay = 6
+        let e = createMarathonPlanV3(startDate: start, raceDate: day(12 * 7 - 1), from: catalog, planId: UUID(), config: c)
+        let off = e.filter { $0.workout.type != .race && !c.trainingDays.contains(weekday($0.date)) }
+        XCTAssertTrue(off.isEmpty, "runs off the training days: \(off.map { ($0.date, $0.workout.subtype) })")
+        XCTAssertTrue(e.contains { $0.workout.subtype.isLongRun }, "still a long run")
+    }
+
     func testNoHoleBeforeRaceWeek() {
         plans { c, e, race, tag in
             let days = c.trainingDays.sorted()

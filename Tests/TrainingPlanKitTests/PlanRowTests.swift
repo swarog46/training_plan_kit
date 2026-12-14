@@ -38,6 +38,29 @@ final class PlanRowTests: XCTestCase {
     }
 
     /// A plan starts from what the runner runs now, and grows safely from there.
+    /// The week before race week is lighter than the plan's biggest week: the taper runs downhill.
+    func testTheWeekBeforeRaceWeekIsLighter() {
+        var configs: [PlanConfiguration] = [.beginner15Default, .intermediate15Default, .advanced15Default, .intermediate30Default, .advanced30Default,
+                                            .intermediate50Default, .advanced50Default, .competitive5Default, .competitive10Default,
+                                            .competitive21Default, .competitive42Default]
+        for level in [RunnerLevel.beginner, .intermediate, .advanced] {
+            for meters in [5000, 10000, 21097, 42195] { configs.append(.raceConfig(level: level, distanceMeters: meters)) }
+        }
+        for var c in configs {
+            c.planner = .curve
+            for weeks in 4...40 {
+                guard let rows = PlanRow.plan(c, weeks: weeks), rows.count >= 3 else { continue }
+                let peak = rows.dropLast().map(\.minutes).max()!
+                XCTAssertLessThan(rows.last!.minutes, peak, "\(c.runnerLevel.rawValue) \(c.distance) \(weeks)w: \(rows.map(\.minutes))")
+                // Nor up from the week before it, unless that one is a marked recovery week.
+                let before = rows[rows.count - 2]
+                if !before.recovery {
+                    XCTAssertLessThanOrEqual(rows.last!.minutes, before.minutes, "\(c.runnerLevel.rawValue) \(c.distance) \(weeks)w: up into race week \(rows.map(\.minutes))")
+                }
+            }
+        }
+    }
+
     func testPlansStartFromCurrentRunning() {
         for (level, meters, weeks) in [(RunnerLevel.beginner, 10000, 12), (.beginner, 21097, 14), (.intermediate, 21097, 14), (.intermediate, 42195, 18), (.advanced, 42195, 18), (.advanced, 5000, 12)] {
             var c = PlanConfiguration.raceConfig(level: level, distanceMeters: meters); c.planner = .curve
