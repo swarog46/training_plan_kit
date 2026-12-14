@@ -1330,8 +1330,10 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
     let raceWeekStart = calendar.date(byAdding: .day, value: -6, to: normalizedRaceDate)!
     if sevenDays {
         let weeks = (calendar.dateComponents([.day], from: firstMonday, to: monday(normalizedRaceDate)).day ?? 0) / 7 + 1
-        let raceWeekday = (calendar.component(.weekday, from: normalizedRaceDate) + 5) % 7   // 0 = Monday
-        totalWeeks = max(1, raceWeekday < 3 ? weeks - 1 : weeks)
+        // Every Monday week to the race's own: the race week is its last seven days, and the week
+        // before keeps the days ahead of it. (Dropping that week for a Monday to Wednesday race
+        // left one to three days with no run nine to seven days out.)
+        totalWeeks = max(1, weeks)
     }
 
     // Generate plan using Python-ported logic
@@ -1518,9 +1520,31 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
         }
         
         // The last long run before race week, when its day is already in race week: the last day before.
+        // Onto an easy day only, five days or more after the last long run, with no hard day next
+        // to it; else the last week's long run was the last one.
         if sevenDays, weekIndex == totalWeeks - 2, let long = assignedWorkouts.firstIndex(where: { $0.dayOfWeek == config.longestWorkoutDay }) {
             func date(_ index: Int) -> Date { getDateForWeekday(weekStartDate: weekStartDate, weekdayIndex: assignedWorkouts[index].dayOfWeek) ?? weekStartDate }
-            if date(long) >= raceWeekStart, let last = assignedWorkouts.indices.filter({ date($0) < raceWeekStart }).max(by: { date($0) < date($1) }) {
+            func gap(_ a: Date, _ b: Date) -> Int { calendar.dateComponents([.day], from: a, to: b).day ?? 0 }
+            let previousLong = events.filter { $0.workout.subtype.isLongRun }.map(\.date).max()
+            let hardDates = assignedWorkouts.indices.filter { assignedWorkouts[$0].workout.isHardDay }.map(date)
+                + events.filter(\.workout.isHardDay).map(\.date)
+            // Best first: an easy day, 5+ days after the last long run, no hard day beside it; then
+            // a hard day beside it is allowed, then (half and up, where the week before race week
+            // keeps its long run) 4 days. A 10K's last long run may be 13 days out.
+            func candidates(gapAtLeast: Int, quietNeighbours: Bool) -> [Int] {
+                assignedWorkouts.indices.filter { index in
+                    let d = date(index)
+                    return d < raceWeekStart && !assignedWorkouts[index].workout.isHardDay
+                        && previousLong.map { gap($0, d) >= gapAtLeast } ?? true
+                        && (!quietNeighbours || !hardDates.contains { abs(gap($0, d)) == 1 })
+                }
+            }
+            // Not needed when last week's long run is already 7 to 12 days out.
+            let lastLongOut = previousLong.map { gap($0, normalizedRaceDate) } ?? 99
+            if date(long) >= raceWeekStart, lastLongOut > 12,
+               let last = [candidates(gapAtLeast: 5, quietNeighbours: true), candidates(gapAtLeast: 5, quietNeighbours: false),
+                           config.distance >= 21097 ? candidates(gapAtLeast: 4, quietNeighbours: false) : []]
+                .first(where: { !$0.isEmpty })?.max(by: { date($0) < date($1) }) {
                 assignedWorkouts[last].workout = assignedWorkouts[long].workout
             }
         }
@@ -1542,6 +1566,16 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
             }
         }
     }
+
+    // Where the week before meets race week, two hard days can meet: the earlier one goes easy.
+    if sevenDays {
+        events.sort { $0.date < $1.date }
+        for i in events.indices.dropLast() where events[i].date < raceWeekStart && events[i + 1].date >= raceWeekStart
+            && events[i].workout.isHardDay && events[i + 1].workout.isHardDay
+            && (calendar.dateComponents([.day], from: events[i].date, to: events[i + 1].date).day ?? 0) == 1 {
+            events[i].workout = events[i].workout.asEasyRun
+        }
+    }
     
     // Add race day (skip for maintenance plans — no race target)
     // Race day workout only for real race plans. distance == 0 is maintenance,
@@ -1559,6 +1593,14 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
 
 /// A curve plan's week on its days: the long run on its own day, hard sessions as far as they
 /// go from it and from each other, easy runs in between. Race week keeps clear of race day.
+extension Workout {
+    /// A day that needs an easy one either side: a quality session, or a long run with work in it.
+    var isHardDay: Bool {
+        type != .race && (subtype.qualityRank != nil
+            || [.raceRehearsalM, .raceRehearsalHM, .raceRehearsal10K, .progressiveLong].contains(subtype))
+    }
+}
+
 func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfiguration, raceWeek: Date?) -> [(workout: Workout, dayOfWeek: Int)] {
     let long = config.longestWorkoutDay
     if let raceWeek {
@@ -1573,6 +1615,8 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
     if let index = sessions.firstIndex(where: { $0.type == "long" }) { out.append((sessions.remove(at: index).workout, long)) }
     let days = config.trainingDays.filter { $0 != long }.sorted { ($0 - long + 7) % 7 < ($1 - long + 7) % 7 }
     let longMinutes = (out.first?.workout.duration ?? 0) / 60
+    // A long run with work in it is a hard day: the day after it is no place for another.
+    let longIsHard = out.first?.workout.isHardDay ?? false
     let hard = sessions.filter { !$0.type.hasPrefix("easy") }, easy = sessions.filter { $0.type.hasPrefix("easy") }
     func after(_ day: Int) -> Int { (day - long + 7) % 7 }
     var best: (cost: Int, days: [Int])?
@@ -1580,7 +1624,7 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
         if chosen.count == hard.count {
             var cost = 0
             for (n, day) in chosen.enumerated() {
-                cost += after(day) == 6 ? 6 : after(day) == 1 ? (longMinutes >= 80 ? 5 : 1) : 0
+                cost += after(day) == 6 ? 6 : after(day) == 1 ? (longIsHard ? 9 : longMinutes >= 80 ? 5 : 1) : 0
                 for other in chosen.dropFirst(n + 1) { cost += abs(after(day) - after(other)) == 1 ? 8 : 0 }
                 // An easy run between two hard ones.
                 if n > 0, let i = days.firstIndex(of: day), i > 0, days[i - 1] == chosen[n - 1] { cost += 4 }
@@ -1593,8 +1637,11 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
     if hard.count <= days.count { pick(0, []) }
     let hardDays = best?.days ?? Array(days.prefix(hard.count))
     out += zip(hard, hardDays).map { ($0.workout, $1) }
-    // The easy run right after the long run is the shortest one; the rest follow in their order.
-    out += zip(easy.sorted { $0.workout.duration < $1.workout.duration }, days.filter { !hardDays.contains($0) }).map { ($0.workout, $1) }
+    // The shortest easy runs go closest to the long run (the day after it first, then the day
+    // before), the longest furthest away: not three heavy days in a row.
+    let free = days.filter { !hardDays.contains($0) }
+        .sorted { (min(after($0), 7 - after($0)), after($0) > 3 ? 1 : 0) < (min(after($1), 7 - after($1)), after($1) > 3 ? 1 : 0) }
+    out += zip(easy.sorted { $0.workout.duration < $1.workout.duration }, free).map { ($0.workout, $1) }
     return out
 }
 

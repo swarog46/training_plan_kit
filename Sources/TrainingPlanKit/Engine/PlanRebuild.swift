@@ -92,13 +92,16 @@ public enum PlanRebuild {
 
         func longest(_ e: [WorkoutEvent]) -> Int { e.filter { $0.workout.type != .race }.map(\.workout.minutes).max() ?? 0 }
         var rest = future
-        if !keepingStructure, let race = races.last, config.writtenProtocol == nil, !config.isCouchTo5K, races.count == 1, weeksLeft > 3, report.advice == .rebuild {
+        // Other days than the plan's (the runner chose fewer): the rest is built on them, whatever the advice.
+        let sameDays = Set(future.map { cal.component(.weekday, from: $0.date) }).count <= config.trainingDays.count + 1
+            && Set(future.filter { $0.workout.type != .race }.map { cal.component(.weekday, from: $0.date) - 1 }).isSubset(of: Set(config.trainingDays.map { $0 % 7 }))
+        if !keepingStructure, let race = races.last, config.writtenProtocol == nil, !config.isCouchTo5K, races.count == 1, weeksLeft > 3,
+           report.advice == .rebuild || report.advice == .easeBack && !sameDays {
             // A new, shorter plan to the same race.
             let fresh = createMarathonPlanV3(startDate: cut, raceDate: cal.startOfDay(for: race.date), from: catalog, planId: planId, config: config)
             let shorter = fresh.filter { $0.workout.type != .race && $0.date >= cut && days($0.date, race.date) > 0 } + [race]
             // Unless the old plan's own weeks, with the same way back in, reach longer runs.
             let back = { comeback($0, past: past, cut: cut, gapDays: report.gapDays, advice: .rebuild) }
-            let sameDays = Set(future.map { cal.component(.weekday, from: $0.date) }).count <= config.trainingDays.count + 1
             if !sameDays || Double(longest(back(shorter))) >= 0.9 * Double(longest(back(future))) { rest = shorter }
         } else if races.isEmpty || config.writtenProtocol != nil || config.isCouchTo5K, report.advice == .rebuild {
             rest = resumed(all, cut: cut, planId: planId)

@@ -60,6 +60,17 @@ final class PlanRebuildTests: XCTestCase {
         for (week, r) in runs { XCTAssertLessThanOrEqual(r.count, week == 13 ? 4 : 3, "week \(week)") }
     }
 
+    /// Days the runner chose are the days, whatever the advice: easing back too.
+    func testChosenDaysHoldWhenEasingBack() {
+        let c = race(.intermediate, 21097), e = stopped(events(c, 14), today: 42, lost: 9)
+        XCTAssertEqual(PlanRebuild.report(e, config: c, today: day(42)).advice, .easeBack)
+        var less = c; less.trainingDays = Array(c.trainingDays.sorted().suffix(3))
+        if !less.trainingDays.contains(c.longestWorkoutDay) { less.trainingDays[0] = c.longestWorkoutDay }
+        let out = PlanRebuild.rebuilt(e, config: less, from: day(42), catalog: catalog, planId: UUID())
+        let used = Set(out.events.filter { $0.date >= day(42) && $0.workout.type != .race }.map { cal.component(.weekday, from: $0.date) - 1 })
+        XCTAssertTrue(used.isSubset(of: Set(less.trainingDays)), "\(used.sorted()) vs \(less.trainingDays.sorted())")
+    }
+
     func testEveryRacePlanRebuilds() {
         var all: [(PlanConfiguration, Int, String)] = []
         for (level, n) in [(RunnerLevel.beginner, "b"), (.intermediate, "i"), (.advanced, "a")] {
