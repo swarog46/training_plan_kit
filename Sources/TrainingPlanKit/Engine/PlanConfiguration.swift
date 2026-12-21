@@ -368,6 +368,8 @@ public struct PlanOptions: Codable, Equatable {
     public var currentLongRun: Int?
     /// The most time for a run, on weekdays and at the weekend.
     public var runLimits: RunLimits?
+    /// The share of the plan's gains to expect within those limits (`PlanConfiguration.gainsKept`).
+    public var gainsKept: Double?
 
     public init(intensity: PlanIntensity = .standard, extendedRecovery: Bool = false, curve: Bool = false,
                 currentWeek: Int? = nil, currentLongRun: Int? = nil, runLimits: RunLimits? = nil) {
@@ -387,6 +389,7 @@ public struct PlanOptions: Codable, Equatable {
         currentWeek = try c.decodeIfPresent(Int.self, forKey: .currentWeek)
         currentLongRun = try c.decodeIfPresent(Int.self, forKey: .currentLongRun)
         runLimits = try c.decodeIfPresent(RunLimits.self, forKey: .runLimits)
+        gainsKept = try c.decodeIfPresent(Double.self, forKey: .gainsKept)
     }
 }
 

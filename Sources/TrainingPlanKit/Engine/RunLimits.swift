@@ -34,6 +34,18 @@ public extension PlanConfiguration {
 }
 
 public extension PlanConfiguration {
+    /// Too little time for long runs to say how a race of 15K or more will end: finish comfortably,
+    /// with no time predicted.
+    var predictsNoFinish: Bool {
+        guard let limits = runLimits, offersRunLimits, distance >= 15000 else { return false }
+        return limits.minutes(onDay: longestWorkoutDay).map { $0 < 60 } ?? false
+    }
+
+    /// The share of the plan's usual gains to expect: its running left, or none where no finish is predicted.
+    func gainsKept(startDate: Date, raceDate: Date) -> Double {
+        predictsNoFinish ? 0 : trainingKept(startDate: startDate, raceDate: raceDate, from: [])
+    }
+
     /// The share of the plan's running left within the runner's limits, 1 without any: what
     /// `PlanGain` expects from it.
     func trainingKept(startDate: Date, raceDate: Date, from catalog: [Workout]) -> Double {

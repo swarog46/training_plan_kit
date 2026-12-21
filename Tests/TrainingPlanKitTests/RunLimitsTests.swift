@@ -187,4 +187,21 @@ final class RunLimitsTests: XCTestCase {
             }
         }
     }
+
+    func testNoFinishIsPredictedWithoutLongRuns() {
+        func half(_ l: RunLimits?, longDay: Int = 6, meters: Int = 21097) -> PlanConfiguration {
+            var c = PlanConfiguration.raceConfig(level: .intermediate, distanceMeters: meters)
+            c.planner = .curve; c.runLimits = l; c.longestWorkoutDay = longDay
+            return c
+        }
+        let race = cal.date(byAdding: .day, value: 83, to: start)!
+        XCTAssertFalse(half(nil).predictsNoFinish)
+        XCTAssertTrue(half(limits[0]).predictsNoFinish)
+        XCTAssertFalse(half(limits[1]).predictsNoFinish, "75 minutes at the weekend")
+        XCTAssertTrue(half(limits[1], longDay: 3).predictsNoFinish, "the long run is on a Wednesday")
+        XCTAssertFalse(half(limits[0], meters: 10000).predictsNoFinish)
+        XCTAssertEqual(half(limits[0]).gainsKept(startDate: start, raceDate: race), 0)
+        XCTAssertEqual(half(limits[1]).gainsKept(startDate: start, raceDate: race),
+                       half(limits[1]).trainingKept(startDate: start, raceDate: race, from: catalog), "the planner needs no catalog")
+    }
 }
