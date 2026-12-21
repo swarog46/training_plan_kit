@@ -120,6 +120,9 @@ public struct PlanConfiguration {
     /// (intensity kept, density down) and deeper recovery weeks. Set through `with(_:)`.
     public var extendedRecovery = false
 
+    /// The most time the runner has for a run. Only plans that offer it (`offersRunLimits`) follow it.
+    public var runLimits: RunLimits? = nil
+
     /// A 1.16 plan at its gentler setting (PlanEase). Set through `with(_:)`.
     public var isGentler = false
 
@@ -363,14 +366,17 @@ public struct PlanOptions: Codable, Equatable {
     /// What the runner ran when the plan was made: minutes a week and the longest run.
     public var currentWeek: Int?
     public var currentLongRun: Int?
+    /// The most time for a run, on weekdays and at the weekend.
+    public var runLimits: RunLimits?
 
     public init(intensity: PlanIntensity = .standard, extendedRecovery: Bool = false, curve: Bool = false,
-                currentWeek: Int? = nil, currentLongRun: Int? = nil) {
+                currentWeek: Int? = nil, currentLongRun: Int? = nil, runLimits: RunLimits? = nil) {
         self.intensity = intensity
         self.extendedRecovery = extendedRecovery
         self.curve = curve
         self.currentWeek = currentWeek
         self.currentLongRun = currentLongRun
+        self.runLimits = runLimits
     }
 
     public init(from decoder: Decoder) throws {
@@ -380,6 +386,7 @@ public struct PlanOptions: Codable, Equatable {
         curve = try c.decodeIfPresent(Bool.self, forKey: .curve) ?? false
         currentWeek = try c.decodeIfPresent(Int.self, forKey: .currentWeek)
         currentLongRun = try c.decodeIfPresent(Int.self, forKey: .currentLongRun)
+        runLimits = try c.decodeIfPresent(RunLimits.self, forKey: .runLimits)
     }
 }
 
@@ -411,6 +418,7 @@ public extension PlanConfiguration {
             if let week = options.currentWeek, let long = options.currentLongRun, week > 0 { config.currentRunning = (week, long) }
         }
         config.extendedRecovery = options.extendedRecovery && offersExtendedRecovery
+        config.runLimits = config.offersRunLimits ? options.runLimits : nil
         return config.with(options.intensity)
     }
 

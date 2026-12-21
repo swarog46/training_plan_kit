@@ -1014,7 +1014,8 @@ public struct PaceZoneConverter {
         raceDistanceMeters: Int? = nil,
         isCompetitive: Bool = false,
         isBeginner: Bool = false,
-        isAdvanced: Bool = false
+        isAdvanced: Bool = false,
+        runLimits: RunLimits? = nil
     ) -> [WorkoutEvent] {
         let totalDuration = endDate.timeIntervalSince(startDate)
         // "Go slower on long plans": the km floor completes ~6 weeks of runway
@@ -1077,7 +1078,7 @@ public struct PaceZoneConverter {
 
         if events.contains(where: { isCurve($0.workout) }) {
             return fitLongRuns(rendered, meters: raceDistanceMeters ?? 0, isCompetitive: isCompetitive,
-                               isBeginner: isBeginner, isAdvanced: isAdvanced)
+                               isBeginner: isBeginner, isAdvanced: isAdvanced, stretching: runLimits == nil)
         }
 
         // #171 — Deload long-run clamp. Each BUILD-phase deload week's long run renders
@@ -1253,7 +1254,7 @@ public struct PaceZoneConverter {
     /// distance its race calls for, the first stays as planned, and those between move in step,
     /// so the build keeps its shape. Only their easy minutes change.
     static func fitLongRuns(_ events: [WorkoutEvent], meters: Int, isCompetitive: Bool,
-                            isBeginner: Bool, isAdvanced: Bool) -> [WorkoutEvent] {
+                            isBeginner: Bool, isAdvanced: Bool, stretching: Bool = true) -> [WorkoutEvent] {
         let level = isCompetitive ? 3 : isAdvanced ? 2 : isBeginner ? 0 : 1
         // (kilometers of the peak long run, whether shorter is stretched, most minutes)
         let table: ([Double], Bool, [Int])
@@ -1279,7 +1280,8 @@ public struct PaceZoneConverter {
         guard distance > 1 else { return events }
         let minutes = Double(events[peak].workout.duration) / 60
         var factor = table.0[level] / distance
-        if !table.1 { factor = min(1, factor) }
+        // A runner with a time limit gets no longer run for being slow.
+        if !table.1 || !stretching { factor = min(1, factor) }
         factor = min(max(0.95, min(1.05, factor)), max(1, Double(table.2[level]) / minutes))
         guard let first = events.map(\.date).min() else { return events }
         let span = max(1, events[peak].date.timeIntervalSince(first))

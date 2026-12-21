@@ -1593,6 +1593,9 @@ public func createMarathonPlanV3(startDate: Date, raceDate: Date, from workouts:
        let raceWorkout = createRaceWorkout(level: config.runnerLevel, distance: config.distance) {
         events.append(WorkoutEvent(workout: raceWorkout, planId: planId, date: normalizedRaceDate))
     }
+
+    // Last, once every run has its day and race week is known.
+    if let limits = config.runLimits, config.offersRunLimits { events = limits.fitted(events) }
     
     return events.sorted { $0.date < $1.date }
 }

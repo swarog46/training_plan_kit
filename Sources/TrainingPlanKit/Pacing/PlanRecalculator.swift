@@ -44,6 +44,8 @@ public enum PlanRecalculator {
         /// paces at race-week fitness — an "easier" request came out FASTER.
         /// With this flag the remaining projected gain is backed out first.
         public var currentVDOTDerivedFromPlannedPace: Bool = false
+        /// The plan's own time limits (`PlanOptions.runLimits`), so re-pacing keeps to them.
+        public var runLimits: RunLimits? = nil
         /// Regenerates the HR-side plan for this config/date window. Injected:
         /// production passes `createMarathonPlanV3` + the live catalog; tests
         /// pass a deterministic fake. Generation is deterministic, so this
@@ -217,7 +219,8 @@ public enum PlanRecalculator {
             raceDistanceMeters: plan.raceDistance,
             isCompetitive: plan.difficultyLevel == .competitive,
             isBeginner: plan.difficultyLevel == .beginner,
-            isAdvanced: plan.difficultyLevel == .advanced)
+            isAdvanced: plan.difficultyLevel == .advanced,
+            runLimits: input.runLimits)
 
         // Splice: keep everything past or completed; adopt regenerated futures.
         // A user-moved date survives via (week, workout.id) matching. Week is

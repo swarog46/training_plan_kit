@@ -49,9 +49,10 @@ public enum PlanGain {
         return VDOT.adaptationCeiling(baseCap: base, current: current)
     }
 
-    /// The fitness a runner is expected to reach on a plan of `weeks`.
-    public static func fitness(after weeks: Int, level: RunnerLevel, distanceMeters: Int, current: VDOT) -> VDOT {
-        current.projected(afterWeeks: weeks, perWeek: perWeek(level, distanceMeters: distanceMeters, current: current),
+    /// The fitness a runner is expected to reach on a plan of `weeks`. `kept`: the share of its
+    /// running left within a runner's time limits (`trainingKept`).
+    public static func fitness(after weeks: Int, level: RunnerLevel, distanceMeters: Int, current: VDOT, kept: Double = 1) -> VDOT {
+        current.projected(afterWeeks: weeks, perWeek: perWeek(level, distanceMeters: distanceMeters, current: current) * kept,
                           adaptationCeiling: ceiling(level, current: current))
     }
 }
