@@ -19,22 +19,62 @@ logic is all here.
 ```swift
 import TrainingPlanKit
 
-let catalog = loadSampleCatalog()                    // or your own JSON
-let plan = generatePlan(config: .intermediate42Default,
-                        totalWeeks: 16,
-                        catalog: catalog)
+var config = PlanConfiguration.intermediate21Default
+config.planner = .curve                              // the 1.16 planner; .classic is the default
+let plan = generatePlan(config: config,
+                        totalWeeks: 12,
+                        catalog: loadSampleCatalog())
 
 for week in plan.keys.sorted() {
-    print("Week \(week):")
+    print("Week \(week + 1):")
     for session in plan[week]! {
-        print("  \(session.role): \(session.workout.title)")
+        print("  \(session.workout.title), \(session.workout.duration / 60) min")
     }
 }
 ```
 
+The new planner is on `main` and will be tagged with 0.8.0. The latest tag, 0.7.0,
+has only the classic one:
+
 ```swift
-.package(url: "https://github.com/swarog46/training_plan_kit.git", from: "0.7.0")
+.package(url: "https://github.com/swarog46/training_plan_kit.git", branch: "main")
 ```
+
+## The 1.16 planner
+
+RunPlan 1.16 makes its new plans with a new planner. Race plans start from tables you
+can read: `Sources/TrainingPlanKit/Engine/PlanTables.swift` has one line per plan
+length and one entry per week. This is the 5-week intermediate 5K:
+
+```
+5:111 L40 H7x1;117 L41 R4x3 T2x6;124 L42 R4x4 V6x1;102 L36 R4x2
+```
+
+Week one is 111 minutes in total, a 40-minute long run and 7 × 1 minute of hills. `T` is
+threshold, `V` is 5K effort, `R` is race pace, and `*` marks a recovery week. Race week
+is added by the code.
+
+The code turns those rows into a runner's plan. It places the sessions on their
+training days, fits the length to their race date, starts from what they run now if that
+is known, and sets the paces. After missed weeks it builds a gradual way back.
+
+This is part of what the 12-week intermediate half marathon comes out as:
+
+| Week | Long run | Hard session |
+|---|---|---|
+| 1 | 80 min | 3 × 7 min threshold |
+| 4 (recovery) | 70 min | 2 × 10 min threshold |
+| 7 | 102 min, 27 at half-marathon pace | 6 × 3 min intervals |
+| 9 | 106 min, 36 at half-marathon pace | 3 × 10 min threshold |
+| 11 | 70 min | 3 × 8 min tempo |
+
+**How the plans are checked.** Rule checks and side-by-side plan comparisons shaped the
+tables. Tests check the shape of the weeks for plans from 6 to 40 weeks, and a lighter
+week before race week from 4 weeks up. They also check a spread of plan lengths and race
+days for hard sessions back to back and for gaps before the race. The tables are fixed,
+so the same inputs give the same plan.
+
+Plans made with the classic planner keep it, so an existing plan doesn't change shape.
 
 ## Deterministic on purpose
 
@@ -54,8 +94,8 @@ tests, and it means you can read any plan before a runner ever gets it.
 
 ## What's encoded (and where it comes from)
 
-The methodology is the classic coaching canon, turned into configuration and
-generators rather than prose:
+The pacing and the classic planner follow well-known coaching books, turned into
+configuration and generators rather than prose:
 
 | Source | What the engine took from it |
 |---|---|
@@ -99,11 +139,12 @@ gradual decay.
 
 ## The catalog
 
-The engine takes the catalog as an argument — it doesn't ship one. A catalog
+The classic planner picks its sessions from a catalog you pass in; the 1.16 planner
+writes its own. A catalog
 is a JSON array of `Workout` (schema in
 `Sources/TrainingPlanKit/Models/Workout.swift`); the generator filters it by
 subtype, duration, and target as it fills each slot. The bundled sample
-(100 workouts) is enough to generate real plans at every distance and level,
+(75 workouts) is enough to generate real plans at every distance and level,
 but it is deliberately not RunPlan's full tuned library — that's the app's
 core and stays in the app. `scripts/generate_sample_catalog.py` shows how the
 sample was pulled from a larger catalog; point it at your own.

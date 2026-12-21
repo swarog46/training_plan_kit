@@ -6,6 +6,12 @@ them, and refactors are verified by diffing rendered plan catalogs.
 
 ## Unreleased
 
+- The 1.16 planner (`config.planner = .curve`): race plans from readable week tables,
+  fitted to the race date, the training days and what the runner runs now. `.classic`
+  stays the default, and plans made with it keep it.
+- `PlanRebuild`: the way back into a plan after missed weeks.
+- Pro 5K/10K easy runs go from the runner's own easy pace to the goal runner's, instead
+  of 1.15 × race pace.
 - `ComebackRamp`: a plan rebuilt after weeks away holds its first weeks to
   the level run before the break, growing 15% a week until the plan is reached.
 - Pace: long runs render 5% faster than easy (Pfitz general-aerobic vs
