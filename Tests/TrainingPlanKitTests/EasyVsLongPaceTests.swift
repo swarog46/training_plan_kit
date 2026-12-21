@@ -136,4 +136,47 @@ final class EasyVsLongPaceTests: XCTestCase {
             }
         }
     }
+
+    /// A Pro plan's easy running is easy for the runner: from their own easy pace to the goal
+    /// runner's, never quicker than either, whatever the distance. 1.15 × race pace, right for
+    /// a marathon, put a 21:00 5K runner's easy runs near marathon effort.
+    func testProEasyStaysBetweenTheRunnersEasyAndTheGoals() throws {
+        let catalog = loadSampleCatalog()
+        let start = cal.startOfDay(for: Date())
+        for (distance, config, weeks) in [(5000, PlanConfiguration.competitive5Default, 10), (10000, .competitive10Default, 12),
+                                          (21097, .competitive21Default, 14), (42195, .competitive42Default, 18)] {
+            let goalTime = competitiveGoalTimeSeconds(distanceMeters: distance)
+            let goal = try XCTUnwrap(VDOT.from(distanceMeters: distance, timeSeconds: goalTime))
+            let racePace = Int((Double(goalTime) / Double(distance) * 1000).rounded())
+            let race = cal.date(byAdding: .weekOfYear, value: weeks, to: start)!
+            let plan = createMarathonPlanV3(startDate: start, raceDate: race, from: catalog, planId: UUID(), config: config)
+            // As the app picks it: flat from the goal's own fitness (58 for half and marathon).
+            let flatFrom = distance <= 10000 ? goal.value : 58
+            for behind in [-4.0, -1, 0, 1, 2, 3, 5] {
+                let runner = VDOT(value: goal.value - behind)
+                let events = PaceZoneConverter.applyPaceProgression(
+                    to: plan, racePace: racePace, conversationalPace: runner.easyPaceSecondsPerKm,
+                    speedPace: runner.fiveKPaceSecondsPerKm,
+                    config: runner.value < flatFrom ? .competitiveBuildBand : .competitive,
+                    startDate: start, endDate: race, raceDistanceMeters: distance, isCompetitive: true)
+                let easy = events.filter { $0.workout.subtype == .easy }.sorted { $0.date < $1.date }
+                    .compactMap { workPace($0.workout) }
+                XCTAssertGreaterThan(easy.count, 5)
+                let own = runner.easyPaceSecondsPerKm, goals = goal.easyPaceSecondsPerKm
+                let label = "\(distance) m, \(behind) VDOT behind: own easy \(own), goal easy \(goals), plan \(easy.first!)…\(easy.last!)"
+                XCTAssertGreaterThanOrEqual(easy.min()!, min(own, goals) - 5, label)
+                XCTAssertEqual(easy, easy.sorted(by: >), "never slower as the plan goes on; \(label)")
+                if distance <= 10000 {
+                    XCTAssertLessThanOrEqual(abs(easy[0] - own), 6, "starts at the runner's own easy; \(label)")
+                    // Warm-ups and jogs between reps are no quicker than easy runs.
+                    for e in events {
+                        for i in e.workout.intervals where [.warmup, .cooldown, .recovery, .rest].contains(i.type) {
+                            guard case .paceTarget(let b, let r) = i.target else { continue }
+                            XCTAssertGreaterThanOrEqual(Int(Double(b) * r), min(own, goals) - 5, "\(e.workout.subtype) \(i.type); \(label)")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

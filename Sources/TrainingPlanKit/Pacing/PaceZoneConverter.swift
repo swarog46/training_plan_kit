@@ -173,9 +173,19 @@ public struct PaceZoneConverter {
         progressionFactor: Double,
         config: PaceProgressionConfig,
         vdotAnchored: Bool = false,
-        goalLocked: Bool = false
+        goalLocked: Bool = false,
+        goalEasyPace: Int? = nil
     ) -> Double {
         let base = baseMultiplier(for: zone)
+
+        // Pro 5K/10K: from the runner's own easy pace to the goal runner's, never quicker
+        // than either. 1.15 × race pace is easy at marathon pace, not at 5K or 10K pace.
+        if base > 1.0, goalLocked, let goalEasyPace {
+            let now = Double(conversationalPace ?? goalEasyPace)
+            let end = min(now, Double(goalEasyPace))
+            let easy = now + (end - now) * max(0, min(1.0, progressionFactor))
+            return max(1.0, easy / Double(racePace)) * (base / 1.15)
+        }
 
         // Quality zones (Z3 MP, Z4 threshold, Z5 intervals) lock at target
         // for configs that demand race-pace exposure from day 1 — even when
@@ -250,6 +260,13 @@ public struct PaceZoneConverter {
         return max(base, config.minMultiplier)
     }
 
+    /// The easy pace of a runner fit for a Pro 5K/10K goal; nil for half and marathon,
+    /// where the share of race pace holds.
+    static func proGoalEasyPace(racePace: Int, meters: Int?) -> Int? {
+        guard let meters, meters == 5000 || meters == 10000 else { return nil }
+        return VDOT.fromRacePace(secondsPerKm: racePace, distanceMeters: meters)?.easyPaceSecondsPerKm
+    }
+
     // MARK: - Quality Pace Multiplier (anchored to 5K speed)
 
     /// Multiplier applied to the runner's **5K pace** for quality zones, with
@@ -320,6 +337,7 @@ public struct PaceZoneConverter {
         // racePace closes the gap to the goal over the whole plan; this closes it by 60%.
         let soonGoal = max(Int(Double(racePace) * 0.975), plannedRacePace + Int((Double(racePace - plannedRacePace)
             * max(0, 1 - progressionFactor / 0.6) / max(0.05, 1 - progressionFactor)).rounded()))
+        let goalEasyPace = isCompetitive ? proGoalEasyPace(racePace: racePace, meters: raceDistanceMeters) : nil
         var newTarget: TargetRange
         var roundToFive = true   // quantize pace to 5s; OFF for Z3 (exact goal pace)
         // Easy/recovery (Z1/Z2) anchored to race: the multiplier is already floored
@@ -436,7 +454,8 @@ public struct PaceZoneConverter {
                     progressionFactor: progressionFactor,
                     config: config,
                     vdotAnchored: vdotAnchored,
-                    goalLocked: isCompetitive
+                    goalLocked: isCompetitive,
+                    goalEasyPace: goalEasyPace
                 )
                 // Long-family Z2 WORK runs quicker than plain easy
                 // (Pfitz: GA 15-25% off MP, long/ML 10-20%) — easy is the
@@ -466,7 +485,8 @@ public struct PaceZoneConverter {
                 progressionFactor: progressionFactor,
                 config: config,
                 vdotAnchored: vdotAnchored,
-                goalLocked: isCompetitive
+                goalLocked: isCompetitive,
+                goalEasyPace: goalEasyPace
             )
             newTarget = .paceTarget(basePace: racePace, relative: easyRelative)
         default:
