@@ -227,40 +227,30 @@ public enum PlanCategory: String, Codable, CaseIterable, Identifiable {
     public var preferredWorkoutTypes: [WorkoutSubtype] {
         switch self {
         case .maintenance:
-            return [.easy, .long, .progression, .strides]
+            return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats]
         case .recovery:
             return [.easy]
-        case .fiveK:
-            return [.easy, .strides, .progression, .threshold, .intervals, .hillRepeats, .fivekPace, .timeTrial]
-        case .tenK:
-            return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats, .tenkPace, .raceRehearsal10K, .timeTrial]
-        case .halfMarathon:
-            return [.easy, .strides, .long, .mediumLong, .threshold, .intervals, .hillRepeats, .mileRepeats, .raceRehearsalHM]
+        case .fiveK, .fiveKCompetitive:
+            return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats, .fivekPace]
+        case .tenK, .tenKCompetitive:
+            return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats, .tenkPace, .raceRehearsal10K]
+        case .halfMarathon, .halfMarathonCompetitive, .fifteenK, .tenMile:
+            return [.easy, .strides, .long, .threshold, .tempo, .intervals, .hillRepeats, .raceRehearsalHM]
         case .marathon:
-            return [.easy, .strides, .long, .mediumLong, .threshold, .intervals, .hillRepeats, .mileRepeats, .raceRehearsalM, .progression]
-        case .halfMarathonCompetitive:
-            return [.easy, .strides, .long, .mediumLong, .threshold, .intervals, .hillRepeats, .mileRepeats, .fivekPace, .raceRehearsalHM]
-        case .marathonCompetitive:
-            return [.easy, .strides, .long, .mediumLong, .threshold, .intervals, .hillRepeats, .mileRepeats, .yasso800, .raceRehearsalM]
-        case .fiveKCompetitive:
-            return [.easy, .strides, .threshold, .intervals, .hillRepeats, .fivekPace, .timeTrial]
-        case .tenKCompetitive:
-            return [.easy, .strides, .long, .mediumLong, .threshold, .intervals, .hillRepeats, .tenkPace, .raceRehearsal10K]
+            return [.easy, .strides, .long, .mediumLong, .threshold, .intervals, .hillRepeats, .marathonPace, .raceRehearsalM]
+        case .marathonCompetitive, .thirtyK, .fiftyK:
+            return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats, .marathonPace, .raceRehearsalM]
         case .shortRuns:
-            return [.easy, .strides, .intervals, .threshold, .hillRepeats, .progression]
+            return [.easy, .strides, .intervals, .threshold, .hillRepeats]
         // Daniels Phase III VO2 max focus: aerobic-power intervals + threshold
         // for support, with easy + long for aerobic foundation.
         case .vo2max:
-            return [.easy, .long, .threshold, .intervals, .hillRepeats, .fivekPace, .timeTrial, .strides]
+            return [.easy, .long, .threshold, .intervals, .hillRepeats, .strides]
         // Run/walk sessions are catalog `intervals`; the rest is easy running.
         case .couchTo5K, .walkToRun, .returnToRunning:
             return [.easy, .intervals]
         case .fiveToTenK:
             return [.easy]
-        case .fifteenK, .tenMile:
-            return [.easy, .strides, .long, .mediumLong, .progression, .threshold, .intervals, .hillRepeats, .mileRepeats, .tenkPace, .raceRehearsalHM, .timeTrial]
-        case .thirtyK, .fiftyK:
-            return [.easy, .strides, .long, .mediumLong, .progression, .threshold, .intervals, .hillRepeats, .mileRepeats, .raceRehearsalM]
         }
     }
 

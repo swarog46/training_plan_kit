@@ -67,8 +67,12 @@ public enum PlanEase {
             let workout = week[index]
             if workout.isRunWalkPlan { return workout.withWalkBreaks }
             if dropped.contains(index) { return workout.asEasyRun }
-            if hard.contains(index) { return workout.withFewerReps }
-            if workout.subtype.isLongRun, workout.intervals.count > 1 { return workout.withLessRacePace }
+            if hard.contains(index) {
+                let eased = workout.withFewerReps
+                return eased.duration < 1200 ? rescaledV3(eased, toSeconds: 1200) : eased
+            }
+            // A tenth shorter like the plain long runs: left whole, it would tower over the weeks around it.
+            if workout.subtype.isLongRun, workout.intervals.count > 1 { return workout.withLessRacePace.shorter }
             return workout.shorter
         }
     }
@@ -121,7 +125,8 @@ extension Workout {
         guard let first = intervals.first else { return self }
         let minutes = max(20, min(45, Int((Double(duration) / 60 * 0.9 / 5).rounded()) * 5))
         let run = WorkoutInterval(id: 0, type: .work, duration: Double(minutes * 60), distance: 0, targetType: first.targetType, target: first.target)
-        let key = "eased.easy.\(minutes).\(self.key)"
+        // A 1.16 plan's run keeps its prefix: that is what paces it like the easy runs around it.
+        let key = (self.key.hasPrefix("p116.") ? "p116." : "") + "eased.easy.\(minutes).\(self.key)"
         return Workout(id: Workout.easedId("\(key)#\(id)"), title: "Easy Run", type: .easyRun, subtype: .easy, trainingType: trainingType,
                        targetType: targetType, duration: Int64(minutes * 60), distance: 0, key: key,
                        trainingLoad: min(trainingLoad, Int64(minutes * 72)), intervals: [run],

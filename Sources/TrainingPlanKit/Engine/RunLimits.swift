@@ -115,12 +115,6 @@ private extension Workout {
         return with(intervals: [only.lasting(Double(minutes * 60))], key: "\(key).\(minutes)min")
     }
 
-    /// An easy run instead, still a 1.16 plan's (the key's prefix sets how it is paced).
-    private func easyRun(_ minutes: Int) -> Workout {
-        let run = asEasyRun
-        return run.with(intervals: [run.intervals[0].lasting(Double(minutes * 60))], key: "p116.easy.\(minutes)min.\(key)")
-    }
-
     /// The session in `limit` minutes. The opening and the cool-down give way first (to 8 and 5
     /// minutes), then the reps, the longest first; what is left over goes back to the opening.
     func fitted(to limit: Int) -> Workout {
@@ -215,5 +209,13 @@ private extension Workout {
 private extension WorkoutInterval {
     func lasting(_ seconds: Double) -> WorkoutInterval {
         WorkoutInterval(id: id, type: type, duration: seconds, distance: distance, targetType: targetType, target: target)
+    }
+}
+
+extension Workout {
+    /// An easy run instead, still a 1.16 plan's (the key's prefix sets how it is paced).
+    func easyRun(_ minutes: Int) -> Workout {
+        let run = asEasyRun
+        return run.with(intervals: [run.intervals[0].lasting(Double(minutes * 60))], key: "p116.easy.\(minutes)min.\(key)")
     }
 }

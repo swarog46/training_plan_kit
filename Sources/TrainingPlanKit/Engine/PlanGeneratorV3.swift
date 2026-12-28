@@ -1616,8 +1616,20 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
         let raceDay = Calendar.current.component(.weekday, from: raceWeek) - 1
         // Days left before the race, first to last; sessions come in that order.
         var days = config.trainingDays.filter { $0 != raceDay }.sorted { ($0 - raceDay + 7) % 7 < ($1 - raceDay + 7) % 7 }
+        let free = days
         if days.count > week.count { days = Array(days.prefix(week.count)) }
-        return zip(week, days).map { ($0.workout, $1) }
+        // Days from each run to the next, the last one to the race.
+        func longestGap(_ chosen: [Int]) -> Int {
+            let out = chosen.map { ($0 - raceDay + 7) % 7 } + [7]
+            return zip(out, out.dropFirst()).map { $1 - $0 }.max() ?? 7
+        }
+        guard longestGap(days) > 4, let shakeout = week.last?.workout.easyRun(20) else { return zip(week, days).map { ($0.workout, $1) } }
+        // Too long without a run: leave out another day, or run them all, the extra one short and easy.
+        if days.count >= 2, let better = free.indices.map({ i in free.enumerated().filter { $0.offset != i }.map(\.element) })
+            .filter({ $0.count == week.count && longestGap($0) <= 4 }).last {
+            return zip(week, better).map { ($0.workout, $1) }
+        }
+        return free.enumerated().map { (($0 < week.count ? week[$0].workout : shakeout), $1) }
     }
     var out: [(workout: Workout, dayOfWeek: Int)] = []
     var sessions = week
@@ -1645,12 +1657,29 @@ func curveDays(_ week: [(type: String, workout: Workout)], config: PlanConfigura
     }
     if hard.count <= days.count { pick(0, []) }
     let hardDays = best?.days ?? Array(days.prefix(hard.count))
-    out += zip(hard, hardDays).map { ($0.workout, $1) }
+    var placed = zip(hard, hardDays).map { (workout: $0.workout, dayOfWeek: $1) }
+    // Training days all in a row leave two hard sessions side by side: the lesser one goes easy,
+    // on the day before the long run.
+    for n in placed.indices.dropFirst() where after(placed[n].dayOfWeek) - after(placed[n - 1].dayOfWeek) == 1
+        && placed[n].workout.isHardDay && placed[n - 1].workout.isHardDay {
+        let rank = { (w: Workout) in (w.subtype.qualityRank ?? 0, w.trainingLoad) }
+        if rank(placed[n].workout) > rank(placed[n - 1].workout) {
+            (placed[n].workout, placed[n - 1].workout) = (placed[n - 1].workout, placed[n].workout)
+        }
+        placed[n].workout = placed[n].workout.easyRun(placed[n].workout.asEasyRun.minutes)
+    }
+    out += placed
     // The shortest easy runs go closest to the long run (the day after it first, then the day
     // before), the longest furthest away: not three heavy days in a row.
     let free = days.filter { !hardDays.contains($0) }
         .sorted { (min(after($0), 7 - after($0)), after($0) > 3 ? 1 : 0) < (min(after($1), 7 - after($1)), after($1) > 3 ? 1 : 0) }
-    out += zip(easy.sorted { $0.workout.duration < $1.workout.duration }, free).map { ($0.workout, $1) }
+    let runs = easy.map(\.workout).sorted { $0.duration < $1.duration }
+    // A 50K trains tired legs: the longest easy run is the day before a plain long run.
+    if config.isUltraClass, !longIsHard, runs.count > 1, let eve = free.first(where: { after($0) == 6 }), !hardDays.contains(where: { after($0) == 5 }) {
+        out.append((runs.last!, eve))
+        return out + zip(runs.dropLast(), free.filter { $0 != eve }).map { ($0, $1) }
+    }
+    out += zip(runs, free).map { ($0, $1) }
     return out
 }
 
