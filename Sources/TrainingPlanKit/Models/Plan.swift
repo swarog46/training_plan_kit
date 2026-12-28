@@ -230,9 +230,13 @@ public enum PlanCategory: String, Codable, CaseIterable, Identifiable {
             return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats]
         case .recovery:
             return [.easy]
-        case .fiveK, .fiveKCompetitive:
+        case .fiveK:
+            return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats, .fivekPace, .timeTrial]
+        case .fiveKCompetitive:
             return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats, .fivekPace]
-        case .tenK, .tenKCompetitive:
+        case .tenK:
+            return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats, .tenkPace, .raceRehearsal10K, .timeTrial]
+        case .tenKCompetitive:
             return [.easy, .strides, .long, .threshold, .intervals, .hillRepeats, .tenkPace, .raceRehearsal10K]
         case .halfMarathon, .halfMarathonCompetitive, .fifteenK, .tenMile:
             return [.easy, .strides, .long, .threshold, .tempo, .intervals, .hillRepeats, .raceRehearsalHM]

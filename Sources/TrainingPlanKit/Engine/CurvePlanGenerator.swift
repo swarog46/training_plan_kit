@@ -318,6 +318,8 @@ final class CurvePlanGenerator: PlanGeneratorV3 {
                                reps(session.reps, session.minutes * 60, .fiveK, jog: session.minutes * 60))
             case .pyramid: workout = pyramid(Int(session.minutes))
             case .combo: workout = combo(rung)
+            case .trial:
+                workout = make(.timeTrial, .thresholdRun, "Time Trial (\(Int(session.minutes))min)", reps(1, session.minutes * 60, .threshold, jog: 0))
             case .racePace: workout = racePace(rung)
             case .threshold:
                 workout = session.reps == 1

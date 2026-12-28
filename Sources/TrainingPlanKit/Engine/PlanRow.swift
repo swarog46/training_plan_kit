@@ -11,7 +11,7 @@ import Foundation
 struct PlanRow {
     /// A fartlek jogs as long as it runs fast. A pyramid is one set, a minute up to `minutes` and
     /// back down. A combo is threshold reps with four fast minutes to end on.
-    enum Kind: Character { case hills = "H", threshold = "T", intervals = "V", racePace = "R", fartlek = "F", pyramid = "Y", combo = "C" }
+    enum Kind: Character { case hills = "H", threshold = "T", intervals = "V", racePace = "R", fartlek = "F", pyramid = "Y", combo = "C", trial = "E" }
     struct Reps { var kind: Kind; var reps: Int; var minutes: Double }
 
     var minutes: Int
@@ -30,10 +30,26 @@ struct PlanRow {
             let scale = Double(minutes(first, config)) / Double(max(1, first.minutes))
             rows = started(rows, week: Double(now.week) / max(0.3, scale), long: Double(now.longRun))
         }
-        guard config.maxQualitySessions == .max else { return rows }
+        guard config.maxQualitySessions == .max else { return tested(rows, config) }
         // Harder: an extra rep in the hard sessions and a little more running, up to the taper.
         let peak = rows.lastIndex { row in row.minutes == rows.map(\.minutes).max() } ?? 0
-        return rows.enumerated().map { $0 <= peak && !$1.recovery ? $1.harder : $1 }
+        return tested(rows.enumerated().map { $0 <= peak && !$1.recovery ? $1.harder : $1 }, config)
+    }
+
+    /// A 5K or 10K plan of eight weeks or more with a time trial about halfway, in place of a hard
+    /// session: after a recovery week where it can be, and at least three weeks before the race, so
+    /// there are weeks left to run at the paces it finds. Pro plans keep their goal's paces.
+    private static func tested(_ rows: [PlanRow], _ config: PlanConfiguration) -> [PlanRow] {
+        guard (5000...10000).contains(config.distance), config.runnerLevel != .competitive, rows.count >= 7 else { return rows }
+        let aim = Double(rows.count) - max(3, min(6, Double(rows.count) * 0.45))
+        func distance(_ i: Int) -> Double { abs(Double(i) - aim) - (rows[i - 1].recovery ? 1.5 : 0) }
+        let weeks = rows.indices.filter { $0 >= 2 && $0 <= rows.count - 3 && !rows[$0].recovery && rows[$0].longFast == nil && !rows[$0].hard.isEmpty }
+        guard let week = weeks.min(by: { distance($0) < distance($1) }) else { return rows }
+        var out = rows
+        // The threshold session stays where there is another to give up.
+        let index = rows[week].hard.firstIndex { $0.kind != .threshold && $0.kind != .combo } ?? 0
+        out[week].hard[index] = Reps(kind: .trial, reps: 1, minutes: config.runnerLevel == .beginner ? 15 : 20)
+        return out
     }
 
     private static func written(_ config: PlanConfiguration, weeks: Int) -> [PlanRow]? {

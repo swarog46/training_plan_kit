@@ -365,6 +365,10 @@ public struct PaceZoneConverter {
                         roundToFive = false
                         // From today's race pace to the goal's by about 60% of the plan.
                         newTarget = .paceTarget(basePace: soonGoal, relative: 1.0)
+                    } else if subtype == .timeTrial {
+                        // All out for 15 to 20 minutes: about 5K pace.
+                        roundToFive = false
+                        newTarget = .paceTarget(basePace: speedPace, relative: 1.0)
                     } else if zone >= 5 || isHills || isLadder {
                         // Interval pace for the runner's fitness; short reps a little quicker, two-minute
                         // ones not for a slow runner. The anchor

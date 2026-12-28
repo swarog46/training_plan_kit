@@ -140,4 +140,30 @@ final class PlanSafetyTests: XCTestCase {
             }
         }
     }
+
+    /// 5K and 10K plans from eight weeks have one time trial, with weeks left to use its result,
+    /// no hard session next to it, and no others in the plan.
+    func testFiveAndTenKHaveOneTimeTrial() {
+        for level in [RunnerLevel.beginner, .intermediate, .advanced, .competitive] {
+            for meters in [5000, 10000, 21097] {
+                var c = level != .competitive ? PlanConfiguration.raceConfig(level: level, distanceMeters: meters)
+                    : meters == 5000 ? .competitive5Default : meters == 10000 ? .competitive10Default : .competitive21Default
+                c.planner = .curve
+                for hard in [false, true] {
+                    if hard { c = c.with(PlanOptions(intensity: .harder, curve: true)) }
+                    for weeks in [5, 8, 9, 10, 11, 12, 13, 14, 16, 20, 30] {
+                        let tag = "\(level) \(meters) \(weeks) weeks harder \(hard)"
+                        let e = plan(c, raceIn: weeks * 7 - 1), trials = e.filter { $0.workout.subtype == .timeTrial }
+                        guard level != .competitive, meters <= 10000, weeks >= 8 else { XCTAssertTrue(trials.isEmpty, tag); continue }
+                        XCTAssertEqual(trials.count, 1, tag)
+                        guard let trial = trials.first else { continue }
+                        XCTAssertGreaterThanOrEqual(gap(trial.date, e.last!.date), 18, tag)
+                        XCTAssertGreaterThanOrEqual(gap(e[0].date, trial.date), 14, tag)
+                        XCTAssertEqual(trial.workout.intervals.filter { $0.type == .work }.count, 1, tag)
+                        for x in e where abs(gap(x.date, trial.date)) == 1 { XCTAssertNil(x.workout.subtype.qualityRank, "\(tag): \(x.workout.title)") }
+                    }
+                }
+            }
+        }
+    }
 }
