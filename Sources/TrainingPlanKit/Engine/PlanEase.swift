@@ -120,11 +120,19 @@ extension Workout {
         return minutes >= 20 && minutes * 60 < Int(duration) ? rescaledV3(self, toSeconds: Int64(minutes * 60)) : self
     }
 
-    /// An easy run in place of a hard session, at the pace of its warm-up.
+    /// What an easy run made of this session aims for: the opening's target. A 1.16 warm-up has
+    /// none, so there it is the zone of the plan's other easy runs (the pacing goes by it too).
+    var easyTarget: (type: TargetType, range: TargetRange)? {
+        guard let first = intervals.first else { return nil }
+        if key.hasPrefix("p116."), case .noRange = first.target { return (.heartRate, .heartRateZone(zone: 2)) }
+        return (first.targetType, first.target)
+    }
+
+    /// An easy run in place of a hard session, at an easy pace.
     var asEasyRun: Workout {
-        guard let first = intervals.first else { return self }
+        guard let easy = easyTarget else { return self }
         let minutes = max(20, min(45, Int((Double(duration) / 60 * 0.9 / 5).rounded()) * 5))
-        let run = WorkoutInterval(id: 0, type: .work, duration: Double(minutes * 60), distance: 0, targetType: first.targetType, target: first.target)
+        let run = WorkoutInterval(id: 0, type: .work, duration: Double(minutes * 60), distance: 0, targetType: easy.type, target: easy.range)
         // A 1.16 plan's run keeps its prefix: that is what paces it like the easy runs around it.
         let key = (self.key.hasPrefix("p116.") ? "p116." : "") + "eased.easy.\(minutes).\(self.key)"
         return Workout(id: Workout.easedId("\(key)#\(id)"), title: "Easy Run", type: .easyRun, subtype: .easy, trainingType: trainingType,

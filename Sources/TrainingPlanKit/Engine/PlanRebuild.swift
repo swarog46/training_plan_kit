@@ -263,9 +263,9 @@ public enum PlanRebuild {
 extension Workout {
     /// A long run all at the pace of its opening.
     var asPlainLongRun: Workout {
-        guard intervals.count > 1, let first = intervals.first else { return self }
-        let run = WorkoutInterval(id: 0, type: .work, duration: Double(duration), distance: 0, targetType: first.targetType, target: first.target)
-        return with(intervals: [run], title: "Long Run", key: "eased.long.\(minutes).\(key)").withSubtype(.steadyLong)
+        guard intervals.count > 1, let easy = easyTarget else { return self }
+        let run = WorkoutInterval(id: 0, type: .work, duration: Double(duration), distance: 0, targetType: easy.type, target: easy.range)
+        return with(intervals: [run], title: "Long Run", key: "\(key.hasPrefix("p116.") ? "p116." : "")eased.long.\(minutes).\(key)").withSubtype(.steadyLong)
     }
 
     private func withSubtype(_ subtype: WorkoutSubtype) -> Workout {

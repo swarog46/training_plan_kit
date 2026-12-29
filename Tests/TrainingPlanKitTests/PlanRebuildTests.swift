@@ -35,6 +35,31 @@ final class PlanRebuildTests: XCTestCase {
         XCTAssertNil(PlanRebuild.report(stopped(e, today: 42, lost: 15), config: c, today: day(42)).fewerDays, "a break is not a habit")
     }
 
+    /// Runs that take a hard session's place aim for the same as the plan's own easy runs: a
+    /// zone by heart rate, and one easy pace by pace.
+    func testEasyRunsOfTheWayBackAreLikeThePlansOwn() {
+        for meters in [5000, 10000, 21097, 42195] {
+            for level in [RunnerLevel.beginner, .intermediate, .advanced] {
+                for gentler in [false, true] {
+                    var c = race(level, meters); c.isGentler = gentler
+                    let e = stopped(events(c, 14), today: 42, lost: 24)
+                    let back = PlanRebuild.rebuilt(e, config: c, from: day(42), catalog: catalog, planId: UUID()).events.filter { $0.date >= day(42) && $0.workout.type != .race }
+                    for x in back where x.workout.intervals.count == 1 {
+                        XCTAssertEqual(x.workout.intervals[0].target, .heartRateZone(zone: 2), "\(level) \(meters): \(x.workout.title)")
+                    }
+                    let paced = PaceZoneConverter.applyPaceProgression(to: back, racePace: 330, conversationalPace: 400, speedPace: 315, config: .intermediate,
+                                                                       startDate: day(42), endDate: day(97), racePaceEnd: 325, conversationalPaceEnd: 395,
+                                                                       speedPaceEnd: 310, raceDistanceMeters: meters)
+                    let paces = Set(paced.filter { $0.workout.intervals.count == 1 }.compactMap { e -> Int? in
+                        guard case .paceTarget(let b, let r) = e.workout.intervals[0].target else { return nil }
+                        return Int(Double(b) * r)
+                    })
+                    XCTAssertLessThanOrEqual((paces.max() ?? 0) - (paces.min() ?? 0), 5, "\(level) \(meters): easy paces \(paces.sorted())")
+                }
+            }
+        }
+    }
+
     func testKeepingIsANoOp() {
         let c = race(.intermediate, 21097), e = stopped(events(c, 14), today: 42, lost: 3)
         let out = PlanRebuild.rebuilt(e, config: c, from: day(42), catalog: catalog, planId: UUID())
