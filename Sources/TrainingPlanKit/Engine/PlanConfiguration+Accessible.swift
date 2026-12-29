@@ -258,7 +258,7 @@ extension PlanConfiguration {
         minSpeedPhaseWeeks: 4,
         minPeakPhaseWeeks: 4,
         minTaperPhaseWeeks: 2,
-        trainingDays: [1, 3, 4, 5, 6], // accessible tier — locked day-count
+        trainingDays: [1, 2, 4, 5, 6], // accessible tier — locked day-count
         longestWorkoutDay: 6,
         useSeparateDayForLongRun: true,
         // Accessible = textbook twin VolumeProfile x0.78 (long-run x0.78; ~lighter tier).
@@ -343,7 +343,7 @@ extension PlanConfiguration {
         minSpeedPhaseWeeks: 4,
         minPeakPhaseWeeks: 6,
         minTaperPhaseWeeks: 2,
-        trainingDays: [1, 3, 4, 5, 6], // accessible tier — locked day-count
+        trainingDays: [1, 2, 4, 5, 6], // accessible tier — locked day-count
         longestWorkoutDay: 6,
         // Accessible = textbook twin VolumeProfile x0.78 (long-run x0.78; ~lighter tier).
         volume: VolumeProfile(
